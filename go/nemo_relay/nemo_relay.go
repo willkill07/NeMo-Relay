@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-// Package nemo_relay provides Go bindings for the NeMo Relay agent runtime via CGo.
+// Package nemo_relay provides Go bindings for the NeMo Relay agent runtime.
 //
 // NeMo Relay is a multi-language agent runtime framework that provides execution
 // scope management, lifecycle events, and middleware (guardrails and intercepts)
@@ -22,340 +22,10 @@
 // Sub-packages scope, tools, llm, guardrails, intercepts, and subscribers
 // re-export the most common functions under shorter names for convenience.
 //
-// Build prerequisites: the nemo-relay-ffi library must be built first
-// (cargo build --release -p nemo-relay-ffi). The package searches the
-// repo-local Cargo target directories automatically.
+// The package loads the nemo-relay-ffi shared library at startup. Set
+// NEMO_RELAY_FFI_LIBRARY to the path to the library built from the same
+// revision as the Go binding.
 package nemo_relay
-
-/*
-#cgo LDFLAGS: -L${SRCDIR}/../../target/release -L${SRCDIR}/../../target/debug -lnemo_relay_ffi
-#cgo windows LDFLAGS: -luserenv -lntdll -lws2_32 -ladvapi32 -lbcrypt
-#cgo linux LDFLAGS: -lgcc_s -lutil -lrt -lpthread -lm -ldl
-#include <stdint.h>
-extern const uint64_t* nemo_relay_last_error_cause_ids(uintptr_t*);
-#include <stdbool.h>
-#include <stdlib.h>
-
-typedef struct FfiCancellation FfiCancellation;
-extern FfiCancellation* nemo_relay_cancellation_create(void);
-extern void nemo_relay_cancellation_cancel(const FfiCancellation*);
-extern void nemo_relay_cancellation_free(FfiCancellation*);
-typedef struct FfiScopeHandle FfiScopeHandle;
-typedef struct FfiScopeStack FfiScopeStack;
-typedef struct FfiThreadScopeStackBinding FfiThreadScopeStackBinding;
-typedef struct FfiToolHandle FfiToolHandle;
-typedef struct FfiLLMHandle FfiLLMHandle;
-typedef struct FfiLLMRequest FfiLLMRequest;
-typedef struct FfiEvent FfiEvent;
-typedef struct FfiStream FfiStream;
-extern void nemo_relay_stream_free(FfiStream*);
-typedef struct FfiCodecHandle FfiCodecHandle;
-typedef struct FfiLlmSanitizeRequestCodec FfiLlmSanitizeRequestCodec;
-typedef struct FfiLlmSanitizeResponseCodec FfiLlmSanitizeResponseCodec;
-typedef struct NemoRelayLlmSanitizeRequestContext { uint32_t codec_kind; const char* codec_id; const FfiLlmSanitizeRequestCodec* codec; } NemoRelayLlmSanitizeRequestContext;
-typedef struct NemoRelayLlmSanitizeResponseContext { uint32_t codec_kind; const char* codec_id; const FfiLlmSanitizeResponseCodec* codec; } NemoRelayLlmSanitizeResponseContext;
-typedef NemoRelayLlmSanitizeRequestContext NemoRelayLlmRequestContext;
-typedef NemoRelayLlmSanitizeResponseContext NemoRelayLlmResponseContext;
-typedef struct FfiLlmOptimizationRecorder FfiLlmOptimizationRecorder;
-typedef struct NemoRelayLlmExecutionContext { const char* execution_context_json; NemoRelayLlmRequestContext request_codec; const NemoRelayLlmResponseContext* response_codec; const FfiLlmOptimizationRecorder* optimization_recorder; } NemoRelayLlmExecutionContext;
-
-typedef struct FfiLlmStreamSource FfiLlmStreamSource;
-typedef FfiLlmStreamSource* (*NemoRelayLlmStreamExecCb)(void*, const char*);
-typedef FfiLlmStreamSource* (*NemoRelayLlmStreamExecNextFn)(const char*, void*);
-typedef FfiLlmStreamSource* (*NemoRelayLlmStreamExecInterceptCb)(void*, const char*, const char*, NemoRelayLlmExecutionContext, NemoRelayLlmStreamExecNextFn, void*);
-extern FfiLlmStreamSource* goLlmStreamExecTrampoline(void*, const char*);
-extern FfiLlmStreamSource* goLlmStreamInterceptTrampoline(void*, const char*, const char*, NemoRelayLlmExecutionContext, NemoRelayLlmStreamExecNextFn, void*);
-typedef void (*NemoRelayFreeFn)(void* user_data);
-
-typedef char* (*NemoRelayConditionalMiddlewareGuardrailFn)(void* user_data, const char* kinds_json, const char* registration_name);
-extern int32_t nemo_relay_register_conditional_middleware_guardrail(const char* name, const char* kinds_json, const char* registration_name, NemoRelayConditionalMiddlewareGuardrailFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_deregister_conditional_middleware_guardrail(const char* name, _Bool* out_removed);
-extern int32_t nemo_relay_list_runtime_registrations(const char* kinds_json, char** out_json);
-
-// Core API
-extern int32_t nemo_relay_initialize_default_logging(void);
-extern int32_t nemo_relay_shutdown_default_logging(void);
-extern int32_t nemo_relay_log(const char*, const char*, const char*, const char*);
-extern int32_t nemo_relay_get_handle(FfiScopeHandle** out);
-extern int32_t nemo_relay_push_scope(const char* name, int32_t scope_type, const FfiScopeHandle* parent, uint32_t attributes, const char* data_json, const char* metadata_json, const char* input_json, const int64_t* timestamp_unix_micros, FfiScopeHandle** out);
-extern int32_t nemo_relay_pop_scope(const FfiScopeHandle* handle, const char* output_json, const char* metadata_json, const int64_t* timestamp_unix_micros);
-extern int32_t nemo_relay_event(const char* name, const FfiScopeHandle* parent, const char* data_json, const char* data_schema_json, const char* metadata_json, const int32_t* severity, const char* category, const char* category_profile_json, const int64_t* timestamp_unix_micros);
-extern int32_t nemo_relay_metric_json(const char* name, const FfiScopeHandle* parent, const char* measurements_json, const char* metadata_json, const int64_t* timestamp_unix_micros);
-
-// Tool lifecycle
-extern int32_t nemo_relay_tool_call(const char* name, const char* args_json, const FfiScopeHandle* parent, uint32_t attributes, const char* data_json, const char* metadata_json, const char* tool_call_id, const int64_t* timestamp_unix_micros, FfiToolHandle** out);
-extern int32_t nemo_relay_tool_call_end(const FfiToolHandle* handle, const char* result_json, const char* data_json, const char* metadata_json, const int64_t* timestamp_unix_micros);
-
-// Tool call execute (with C function pointer callbacks)
-typedef char* (*NemoRelayToolExecFn)(void* user_data, const char* args_json);
-extern int32_t nemo_relay_tool_call_execute(
-	const char* name, const char* args_json,
-	NemoRelayToolExecFn func_cb, void* func_user_data, NemoRelayFreeFn func_free,
-	const FfiScopeHandle* parent, uint32_t attributes,
-	const char* data_json, const char* metadata_json,
-	const char* tool_call_id, uint32_t skip_stages, const char* execution_context_json, const FfiCancellation* cancellation, char** out);
-
-// LLM lifecycle
-typedef int32_t (*NemoRelayCollectorCb)(void* user_data, const char* chunk_json);
-typedef char* (*NemoRelayFinalizerCb)(void* user_data);
-
-extern int32_t nemo_relay_llm_call(const char* name, const char* native_json, const FfiScopeHandle* parent, uint32_t attributes, const char* data_json, const char* metadata_json, const char* model_name, const FfiCodecHandle* request_codec, const char* annotated_request_json, const int64_t* timestamp_unix_micros, FfiLLMHandle** out);
-extern int32_t nemo_relay_llm_call_end(const FfiLLMHandle* handle, const char* response_json, const char* data_json, const char* metadata_json, const FfiCodecHandle* response_codec, const char* annotated_response_json, const int64_t* timestamp_unix_micros);
-
-// LLM call execute
-typedef char* (*NemoRelayLlmExecFn)(void* user_data, const char* native_json);
-typedef char* (*NemoRelayCodecDecodeFn)(void* user_data, const FfiLLMRequest* request);
-typedef char* (*NemoRelayCodecEncodeFn)(void* user_data, const char* annotated_json, const FfiLLMRequest* original_request);
-extern int32_t nemo_relay_llm_call_execute(
-	const char* name, const char* native_json,
-	NemoRelayLlmExecFn func_cb, void* func_user_data, NemoRelayFreeFn func_free,
-	const FfiScopeHandle* parent, uint32_t attributes,
-	const char* data_json, const char* metadata_json,
-	const char* model_name,
-	NemoRelayCodecDecodeFn codec_decode, NemoRelayCodecEncodeFn codec_encode,
-	void* codec_user_data, NemoRelayFreeFn codec_free_fn,
-	const FfiCodecHandle* request_codec, const FfiCodecHandle* response_codec, uint32_t skip_stages, const char* execution_context_json, const FfiCancellation* cancellation,
-	char** out);
-
-// LLM stream execute
-extern int32_t nemo_relay_llm_stream_call_execute(
-	const char* name, const char* native_json,
-	NemoRelayLlmExecFn func_cb, NemoRelayLlmStreamExecCb stream_cb, void* func_user_data, NemoRelayFreeFn func_free,
-	NemoRelayCollectorCb collector, NemoRelayFinalizerCb finalizer,
-	void* callback_user_data, NemoRelayFreeFn callback_free,
-	const FfiScopeHandle* parent, uint32_t attributes,
-	const char* data_json, const char* metadata_json,
-	const char* model_name,
-	NemoRelayCodecDecodeFn codec_decode, NemoRelayCodecEncodeFn codec_encode,
-	void* codec_user_data, NemoRelayFreeFn codec_free_fn,
-	const FfiCodecHandle* request_codec, const FfiCodecHandle* response_codec, uint32_t skip_stages, const char* execution_context_json, const FfiCancellation* cancellation,
-	FfiStream** out);
-
-// Built-in codec constructor
-#define NEMO_RELAY_CODEC_OPENAI_CHAT 0
-#define NEMO_RELAY_CODEC_OPENAI_RESPONSES 1
-#define NEMO_RELAY_CODEC_ANTHROPIC_MESSAGES 2
-#define NEMO_RELAY_CODEC_GEMINI_GENERATE_CONTENT 3
-#define NEMO_RELAY_CODEC_OCI_GENAI 4
-#define NEMO_RELAY_CODEC_CUSTOM UINT32_MAX
-typedef char* (*NemoRelayCodecResponseDecodeFn)(void*, const char*);
-typedef struct NemoRelayCodecCallbacks {
-    NemoRelayCodecDecodeFn decode;
-    NemoRelayCodecEncodeFn encode;
-    NemoRelayCodecResponseDecodeFn decode_response;
-    void* user_data;
-    NemoRelayFreeFn free_fn;
-} NemoRelayCodecCallbacks;
-extern FfiCodecHandle* nemo_relay_codec_new(uint32_t provider, const NemoRelayCodecCallbacks* callbacks);
-extern char* nemo_relay_codec_decode(const FfiCodecHandle*, const FfiLLMRequest*);
-extern char* nemo_relay_codec_encode(const FfiCodecHandle*, const char*, const FfiLLMRequest*);
-extern char* nemo_relay_codec_decode_response(const FfiCodecHandle*, const char*);
-extern char* goCodecResponseDecodeTrampoline(void*, const char*);
-extern void nemo_relay_codec_free(FfiCodecHandle* handle);
-extern FfiCodecHandle* nemo_relay_codec_clone(const FfiCodecHandle*);
-extern FfiLLMRequest* nemo_relay_llm_request_new(const char*, const char*);
-extern void nemo_relay_llm_request_free(FfiLLMRequest*);
-
-extern void nemo_relay_set_last_error_message(const char* msg);
-
-// Tool guardrails
-typedef char* (*NemoRelayToolSanitizeFn)(void* user_data, const char* name, const char* args_json);
-extern int32_t nemo_relay_register_tool_sanitize_request_guardrail(const char* name, int32_t priority, NemoRelayToolSanitizeFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_deregister_tool_sanitize_request_guardrail(const char* name);
-extern int32_t nemo_relay_register_tool_sanitize_response_guardrail(const char* name, int32_t priority, NemoRelayToolSanitizeFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_deregister_tool_sanitize_response_guardrail(const char* name);
-
-typedef char* (*NemoRelayToolConditionalFn)(void* user_data, const char* name, const char* args_json);
-extern int32_t nemo_relay_register_tool_conditional_execution_guardrail(const char* name, int32_t priority, NemoRelayToolConditionalFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_deregister_tool_conditional_execution_guardrail(const char* name);
-
-// Tool intercepts
-extern int32_t nemo_relay_register_tool_request_intercept(const char* name, int32_t priority, _Bool break_chain, NemoRelayToolSanitizeFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_deregister_tool_request_intercept(const char* name);
-// Middleware chain intercept callback types (must be declared before use in externs)
-typedef char* (*NemoRelayToolExecNextFn)(const char* args_json, void* next_ctx);
-typedef char* (*NemoRelayToolExecInterceptCb)(void* user_data, const char* context_json, NemoRelayToolExecNextFn next_fn, void* next_ctx);
-extern int32_t nemo_relay_register_tool_execution_intercept(const char* name, int32_t priority, NemoRelayToolExecInterceptCb exec_cb, void* exec_user_data, NemoRelayFreeFn exec_free);
-extern int32_t nemo_relay_deregister_tool_execution_intercept(const char* name);
-
-// LLM guardrails
-typedef FfiLLMRequest* (*NemoRelayLlmSanitizeRequestCb)(void* user_data, const FfiLLMRequest* request, NemoRelayLlmSanitizeRequestContext context);
-extern int32_t nemo_relay_register_llm_sanitize_request_guardrail(const char* name, int32_t priority, NemoRelayLlmSanitizeRequestCb cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_deregister_llm_sanitize_request_guardrail(const char* name);
-
-typedef char* (*NemoRelayLlmSanitizeResponseCb)(void* user_data, const char* response_json, NemoRelayLlmSanitizeResponseContext context);
-extern int32_t nemo_relay_register_llm_sanitize_response_guardrail(const char* name, int32_t priority, NemoRelayLlmSanitizeResponseCb cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_deregister_llm_sanitize_response_guardrail(const char* name);
-
-typedef char* (*NemoRelayLlmConditionalCb)(void* user_data, const FfiLLMRequest* request);
-extern int32_t nemo_relay_register_llm_conditional_execution_guardrail(const char* name, int32_t priority, NemoRelayLlmConditionalCb cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_deregister_llm_conditional_execution_guardrail(const char* name);
-
-// LLM intercepts
-typedef int32_t (*NemoRelayLlmRequestInterceptCb)(void* user_data, const char* name, const FfiLLMRequest* request, const char* annotated_json, char** out_outcome_json);
-extern int32_t nemo_relay_register_llm_request_intercept(const char* name, int32_t priority, _Bool break_chain, NemoRelayLlmRequestInterceptCb cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_deregister_llm_request_intercept(const char* name);
-typedef char* (*NemoRelayLlmExecNextFn)(const char* native_json, void* next_ctx);
-typedef char* (*NemoRelayLlmExecInterceptCb)(void* user_data, const char* name, const char* native_json, NemoRelayLlmExecutionContext context, NemoRelayLlmExecNextFn next_fn, void* next_ctx);
-
-extern int32_t nemo_relay_register_llm_execution_intercept(const char* name, int32_t priority, NemoRelayLlmExecInterceptCb exec_cb, void* exec_user_data, NemoRelayFreeFn exec_free);
-extern int32_t nemo_relay_deregister_llm_execution_intercept(const char* name);
-extern int32_t nemo_relay_register_llm_stream_execution_intercept(const char* name, int32_t priority, NemoRelayLlmExecInterceptCb exec_cb, NemoRelayLlmStreamExecInterceptCb, void* exec_user_data, NemoRelayFreeFn exec_free);
-extern int32_t nemo_relay_deregister_llm_stream_execution_intercept(const char* name);
-
-// Subscribers
-typedef void (*NemoRelayEventSubscriberFn)(void* user_data, const FfiEvent* event);
-typedef char* (*NemoRelayEventMetadataInjectorFn)(void* user_data, const FfiEvent* event);
-typedef char* (*NemoRelayEventSanitizeFn)(void* user_data, const FfiEvent* event, const char* fields_json);
-extern int32_t nemo_relay_register_subscriber(const char* name, NemoRelayEventSubscriberFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_deregister_subscriber(const char* name);
-extern int32_t nemo_relay_flush_subscribers(void);
-extern int32_t nemo_relay_register_event_metadata_injector(const char* name, int32_t priority, NemoRelayEventMetadataInjectorFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_deregister_event_metadata_injector(const char* name);
-extern int32_t nemo_relay_register_mark_sanitize_guardrail(const char* name, int32_t priority, NemoRelayEventSanitizeFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_deregister_mark_sanitize_guardrail(const char* name);
-extern int32_t nemo_relay_register_scope_sanitize_start_guardrail(const char* name, int32_t priority, NemoRelayEventSanitizeFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_deregister_scope_sanitize_start_guardrail(const char* name);
-extern int32_t nemo_relay_register_scope_sanitize_end_guardrail(const char* name, int32_t priority, NemoRelayEventSanitizeFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_deregister_scope_sanitize_end_guardrail(const char* name);
-
-// Scope-local tool guardrails
-extern int32_t nemo_relay_scope_register_event_metadata_injector(const char* scope_uuid, const char* name, int32_t priority, NemoRelayEventMetadataInjectorFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_scope_deregister_event_metadata_injector(const char* scope_uuid, const char* name);
-extern int32_t nemo_relay_scope_register_mark_sanitize_guardrail(const char* scope_uuid, const char* name, int32_t priority, NemoRelayEventSanitizeFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_scope_deregister_mark_sanitize_guardrail(const char* scope_uuid, const char* name);
-extern int32_t nemo_relay_scope_register_scope_sanitize_start_guardrail(const char* scope_uuid, const char* name, int32_t priority, NemoRelayEventSanitizeFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_scope_deregister_scope_sanitize_start_guardrail(const char* scope_uuid, const char* name);
-extern int32_t nemo_relay_scope_register_scope_sanitize_end_guardrail(const char* scope_uuid, const char* name, int32_t priority, NemoRelayEventSanitizeFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_scope_deregister_scope_sanitize_end_guardrail(const char* scope_uuid, const char* name);
-extern int32_t nemo_relay_scope_register_tool_sanitize_request_guardrail(const char* scope_uuid, const char* name, int32_t priority, NemoRelayToolSanitizeFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_scope_deregister_tool_sanitize_request_guardrail(const char* scope_uuid, const char* name);
-extern int32_t nemo_relay_scope_register_tool_sanitize_response_guardrail(const char* scope_uuid, const char* name, int32_t priority, NemoRelayToolSanitizeFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_scope_deregister_tool_sanitize_response_guardrail(const char* scope_uuid, const char* name);
-extern int32_t nemo_relay_scope_register_tool_conditional_execution_guardrail(const char* scope_uuid, const char* name, int32_t priority, NemoRelayToolConditionalFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_scope_deregister_tool_conditional_execution_guardrail(const char* scope_uuid, const char* name);
-
-// Scope-local tool intercepts
-extern int32_t nemo_relay_scope_register_tool_request_intercept(const char* scope_uuid, const char* name, int32_t priority, _Bool break_chain, NemoRelayToolSanitizeFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_scope_deregister_tool_request_intercept(const char* scope_uuid, const char* name);
-extern int32_t nemo_relay_scope_register_tool_execution_intercept(const char* scope_uuid, const char* name, int32_t priority, NemoRelayToolExecInterceptCb exec_cb, void* exec_user_data, NemoRelayFreeFn exec_free);
-extern int32_t nemo_relay_scope_deregister_tool_execution_intercept(const char* scope_uuid, const char* name);
-
-// Scope-local LLM guardrails
-extern int32_t nemo_relay_scope_register_llm_sanitize_request_guardrail(const char* scope_uuid, const char* name, int32_t priority, NemoRelayLlmSanitizeRequestCb cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_scope_deregister_llm_sanitize_request_guardrail(const char* scope_uuid, const char* name);
-extern int32_t nemo_relay_scope_register_llm_sanitize_response_guardrail(const char* scope_uuid, const char* name, int32_t priority, NemoRelayLlmSanitizeResponseCb cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_scope_deregister_llm_sanitize_response_guardrail(const char* scope_uuid, const char* name);
-extern int32_t nemo_relay_scope_register_llm_conditional_execution_guardrail(const char* scope_uuid, const char* name, int32_t priority, NemoRelayLlmConditionalCb cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_scope_deregister_llm_conditional_execution_guardrail(const char* scope_uuid, const char* name);
-
-// Scope-local LLM intercepts
-extern int32_t nemo_relay_scope_register_llm_request_intercept(const char* scope_uuid, const char* name, int32_t priority, _Bool break_chain, NemoRelayLlmRequestInterceptCb cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_scope_deregister_llm_request_intercept(const char* scope_uuid, const char* name);
-extern int32_t nemo_relay_scope_register_llm_execution_intercept(const char* scope_uuid, const char* name, int32_t priority, NemoRelayLlmExecInterceptCb exec_cb, void* exec_user_data, NemoRelayFreeFn exec_free);
-extern int32_t nemo_relay_scope_deregister_llm_execution_intercept(const char* scope_uuid, const char* name);
-extern int32_t nemo_relay_scope_register_llm_stream_execution_intercept(const char* scope_uuid, const char* name, int32_t priority, NemoRelayLlmExecInterceptCb exec_cb, NemoRelayLlmStreamExecInterceptCb, void* exec_user_data, NemoRelayFreeFn exec_free);
-extern int32_t nemo_relay_scope_deregister_llm_stream_execution_intercept(const char* scope_uuid, const char* name);
-
-// Scope-local subscribers
-extern int32_t nemo_relay_scope_register_subscriber(const char* scope_uuid, const char* name, NemoRelayEventSubscriberFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_scope_deregister_subscriber(const char* scope_uuid, const char* name);
-
-// Standalone middleware chains
-extern int32_t nemo_relay_tool_request_intercepts(const char* name, const char* args_json, char** out);
-extern int32_t nemo_relay_tool_conditional_execution(const char* name, const char* args_json);
-extern int32_t nemo_relay_llm_request_intercepts(const char* name, const char* request_json, char** out);
-extern int32_t nemo_relay_llm_conditional_execution(const char* request_json);
-// Error
-extern const char* nemo_relay_last_error();
-
-// String free
-extern void nemo_relay_string_free(char* ptr);
-
-// Scope stack isolation
-extern int32_t nemo_relay_capture_propagation_context_json(char** out);
-extern int32_t nemo_relay_capture_rootless_propagation_context_json(char** out);
-extern int32_t nemo_relay_capture_propagation_context_with_root_json(const char* root_uuid, char** out);
-extern int32_t nemo_relay_capture_traceparent(char** out);
-extern int32_t nemo_relay_propagation_context_to_traceparent(const char* context_json, char** out);
-extern int32_t nemo_relay_propagation_context_normalize_json(const char* context_json, char** out);
-extern int32_t nemo_relay_application_execution_context_normalize_json(const uint8_t*, uintptr_t, char**);
-extern int32_t nemo_relay_application_execution_context_value_normalize_json(const uint8_t*, uintptr_t, uintptr_t, char**);
-extern int32_t nemo_relay_scope_stack_create(const char* context_json, FfiScopeStack** out);
-extern int32_t nemo_relay_scope_stack_set_thread(const FfiScopeStack* stack);
-extern int32_t nemo_relay_scope_stack_capture_thread(FfiThreadScopeStackBinding** out);
-extern int32_t nemo_relay_scope_stack_restore_thread(FfiThreadScopeStackBinding* binding);
-extern _Bool nemo_relay_scope_stack_active(void);
-extern int32_t nemo_relay_current_scope_stack_snapshot_json(char** out);
-extern void nemo_relay_scope_stack_free(FfiScopeStack* ptr);
-
-// ATIF exporter
-extern int32_t nemo_relay_atif_exporter_create(const char*, const char*, const char*, const char*, const char*, const char*, const char*, void**);
-extern int32_t nemo_relay_atif_exporter_register(const void*, const char*);
-extern int32_t nemo_relay_atif_exporter_deregister(const char*);
-extern int32_t nemo_relay_atif_exporter_export(const void*, char**);
-extern int32_t nemo_relay_atif_exporter_clear(const void*);
-extern void nemo_relay_atif_exporter_free(void*);
-
-// ATOF JSONL exporter
-extern int32_t nemo_relay_atof_exporter_create(const char*, void**);
-extern int32_t nemo_relay_atof_exporter_register(const void*, const char*);
-extern int32_t nemo_relay_atof_exporter_deregister(const char*);
-extern int32_t nemo_relay_atof_exporter_force_flush(const void*);
-extern int32_t nemo_relay_atof_exporter_shutdown(const void*);
-extern int32_t nemo_relay_atof_exporter_path(const void*, char**);
-extern int32_t nemo_relay_atof_exporter_runtime_diagnostics_json(const void*, char**);
-extern void nemo_relay_atof_exporter_free(void*);
-
-// OpenTelemetry subscriber
-extern int32_t nemo_relay_otel_subscriber_create(const char*, const char*, const char*, const char*, const char*, const char*, const char*, const char*, const char*, const char*, uint64_t, const char*, const char*, const char*, const char*, const char*, uint64_t, const char*, const char*, const char*, const char*, const char*, void**);
-extern int32_t nemo_relay_otel_subscriber_register(const void*, const char*);
-extern int32_t nemo_relay_otel_subscriber_deregister(const char*);
-extern int32_t nemo_relay_otel_subscriber_force_flush(const void*);
-extern int32_t nemo_relay_otel_subscriber_runtime_diagnostics_json(const void*, char**);
-extern int32_t nemo_relay_otel_subscriber_shutdown(const void*);
-extern void nemo_relay_otel_subscriber_free(void*);
-extern int32_t nemo_relay_otel_log_subscriber_create(const char*, const char*, const char*, const char*, const char*, const char*, const char*, const char*, const char*, uint64_t, const char*, uint64_t, uint64_t, uint64_t, uint64_t, const char*, void**);
-extern int32_t nemo_relay_otel_log_subscriber_register(const void*, const char*);
-extern int32_t nemo_relay_otel_log_subscriber_deregister(const char*);
-extern int32_t nemo_relay_otel_log_subscriber_force_flush(const void*);
-extern int32_t nemo_relay_otel_log_subscriber_runtime_diagnostics_json(const void*, char**);
-extern int32_t nemo_relay_otel_log_subscriber_shutdown(const void*);
-extern void nemo_relay_otel_log_subscriber_free(void*);
-extern int32_t nemo_relay_otel_metric_subscriber_create(const char*, const char*, const char*, const char*, const char*, const char*, const char*, const char*, const char*, uint64_t, uint64_t, const char*, uint64_t, uint64_t, const char*, void**);
-extern int32_t nemo_relay_otel_metric_subscriber_register(const void*, const char*);
-extern int32_t nemo_relay_otel_metric_subscriber_deregister(const char*);
-extern int32_t nemo_relay_otel_metric_subscriber_force_flush(const void*);
-extern int32_t nemo_relay_otel_metric_subscriber_runtime_diagnostics_json(const void*, char**);
-extern int32_t nemo_relay_otel_metric_subscriber_shutdown(const void*);
-extern void nemo_relay_otel_metric_subscriber_free(void*);
-
-// Go trampoline forward declarations (defined via //export in callbacks.go)
-extern char* goToolSanitizeTrampoline(void*, const char*, const char*);
-extern char* goEventMetadataInjectorTrampoline(void*, const FfiEvent*);
-extern char* goEventSanitizeTrampoline(void*, const FfiEvent*, const char*);
-extern char* goToolConditionalTrampoline(void*, const char*, const char*);
-extern char* goConditionalMiddlewareGuardrailTrampoline(void*, const char*, const char*);
-extern char* goToolExecTrampoline(void*, const char*);
-extern void goEventSubscriberTrampoline(void*, const FfiEvent*);
-extern void goFreeTrampoline(void*);
-extern FfiLLMRequest* goLlmRequestTrampoline(void*, const FfiLLMRequest*, NemoRelayLlmSanitizeRequestContext);
-extern char* goLlmResponseTrampoline(void*, const char*, NemoRelayLlmSanitizeResponseContext);
-extern char* goLlmConditionalTrampoline(void*, const FfiLLMRequest*);
-extern char* goLlmExecTrampoline(void*, const char*);
-extern int32_t goStreamCollectorTrampoline(void*, const char*);
-extern char* goStreamFinalizerTrampoline(void*);
-extern char* goToolExecInterceptTrampoline(void*, const char*, NemoRelayToolExecNextFn, void*);
-extern char* goToolExecInterceptContextTrampoline(void*, const char*, NemoRelayToolExecNextFn, void*);
-extern char* goLlmExecInterceptTrampoline(void*, const char*, const char*, NemoRelayLlmExecutionContext, NemoRelayLlmExecNextFn, void*);
-
-// Codec trampolines (used at execute time, not registration)
-extern char* goCodecDecodeTrampoline(void*, const FfiLLMRequest*);
-extern char* goCodecEncodeTrampoline(void*, const char*, const FfiLLMRequest*);
-extern int32_t goLlmRequestInterceptTrampoline(
-    void*, const char*, const FfiLLMRequest*, const char*, char**);
-*/
-import "C"
 
 import (
 	"bytes"
@@ -376,7 +46,7 @@ import (
 const defaultServiceName = "nemo-relay"
 
 func init() {
-	if err := callStatus(func() C.int32_t { return C.nemo_relay_initialize_default_logging() }); err != nil {
+	if err := callStatus(func() int32 { return ffi.InitializeDefaultLogging() }); err != nil {
 		panic(fmt.Sprintf("failed to initialize NeMo Relay operational logging: %v", err))
 	}
 }
@@ -384,28 +54,28 @@ func init() {
 // ShutdownLogging drains pending operational log records and releases the default logging runtime.
 // Callers that configure file sinks should defer ShutdownLogging from main.
 func ShutdownLogging() error {
-	return callStatus(func() C.int32_t { return C.nemo_relay_shutdown_default_logging() })
+	return callStatus(func() int32 { return ffi.ShutdownDefaultLogging() })
 }
 
 // Log emits a structured operational record through Relay's configured sinks.
 func Log(level, target, message string, fields map[string]any) error {
 	if fields == nil {
-		levelC, targetC, messageC := C.CString(level), C.CString(target), C.CString(message)
-		defer C.free(unsafe.Pointer(levelC))
-		defer C.free(unsafe.Pointer(targetC))
-		defer C.free(unsafe.Pointer(messageC))
-		return callStatus(func() C.int32_t { return C.nemo_relay_log(levelC, targetC, messageC, nil) })
+		levelC, targetC, messageC := nativeCString(level), nativeCString(target), nativeCString(message)
+		defer nativeFree(unsafe.Pointer(levelC))
+		defer nativeFree(unsafe.Pointer(targetC))
+		defer nativeFree(unsafe.Pointer(messageC))
+		return callStatus(func() int32 { return ffi.Log(levelC, targetC, messageC, nil) })
 	}
 	encoded, err := json.Marshal(fields)
 	if err != nil {
 		return err
 	}
-	levelC, targetC, messageC, fieldsC := C.CString(level), C.CString(target), C.CString(message), C.CString(string(encoded))
-	defer C.free(unsafe.Pointer(levelC))
-	defer C.free(unsafe.Pointer(targetC))
-	defer C.free(unsafe.Pointer(messageC))
-	defer C.free(unsafe.Pointer(fieldsC))
-	return callStatus(func() C.int32_t { return C.nemo_relay_log(levelC, targetC, messageC, fieldsC) })
+	levelC, targetC, messageC, fieldsC := nativeCString(level), nativeCString(target), nativeCString(message), nativeCString(string(encoded))
+	defer nativeFree(unsafe.Pointer(levelC))
+	defer nativeFree(unsafe.Pointer(targetC))
+	defer nativeFree(unsafe.Pointer(messageC))
+	defer nativeFree(unsafe.Pointer(fieldsC))
+	return callStatus(func() int32 { return ffi.Log(levelC, targetC, messageC, fieldsC) })
 }
 
 func Trace(target, message string, fields map[string]any) error {
@@ -434,54 +104,54 @@ func checkedValue[T any](err error, value T) (T, error) {
 
 var (
 	getHandleFunc = func() (*ScopeHandle, error) {
-		var out *C.FfiScopeHandle
-		return checkedValue(callStatus(func() C.int32_t { return C.nemo_relay_get_handle(&out) }), newScopeHandle(out))
+		var out *nativeFfiScopeHandle
+		return checkedValue(callStatus(func() int32 { return ffi.GetHandle(&out) }), newScopeHandle(out))
 	}
 	newScopeStackFunc = func() (*ScopeStack, error) {
-		var ptr *C.FfiScopeStack
-		return checkedValue(callStatus(func() C.int32_t { return C.nemo_relay_scope_stack_create(nil, &ptr) }), &ScopeStack{ptr: ptr})
+		var ptr *nativeFfiScopeStack
+		return checkedValue(callStatus(func() int32 { return ffi.ScopeStackCreate(nil, &ptr) }), &ScopeStack{ptr: ptr})
 	}
 	newAtifExporterFunc = func(sessionID, agentName, agentVersion, modelName string, opts ...AtifExporterOption) (*AtifExporter, error) {
-		cSessionID := C.CString(sessionID)
-		defer C.free(unsafe.Pointer(cSessionID))
-		cAgentName := C.CString(agentName)
-		defer C.free(unsafe.Pointer(cAgentName))
-		cAgentVersion := C.CString(agentVersion)
-		defer C.free(unsafe.Pointer(cAgentVersion))
+		cSessionID := nativeCString(sessionID)
+		defer nativeFree(unsafe.Pointer(cSessionID))
+		cAgentName := nativeCString(agentName)
+		defer nativeFree(unsafe.Pointer(cAgentName))
+		cAgentVersion := nativeCString(agentVersion)
+		defer nativeFree(unsafe.Pointer(cAgentVersion))
 
-		var cModelName *C.char
+		var cModelName *byte
 		if modelName != "" {
-			cModelName = C.CString(modelName)
-			defer C.free(unsafe.Pointer(cModelName))
+			cModelName = nativeCString(modelName)
+			defer nativeFree(unsafe.Pointer(cModelName))
 		}
 
 		settings := &atifExporterOptions{}
 		for _, opt := range opts {
 			opt(settings)
 		}
-		var trajectory, definitions, extra *C.char
+		var trajectory, definitions, extra *byte
 		if settings.trajectoryID != nil {
-			trajectory = C.CString(*settings.trajectoryID)
-			defer C.free(unsafe.Pointer(trajectory))
+			trajectory = nativeCString(*settings.trajectoryID)
+			defer nativeFree(unsafe.Pointer(trajectory))
 		}
 		if settings.toolDefinitions != nil {
 			payload, err := json.Marshal(settings.toolDefinitions)
 			if err != nil {
 				return nil, err
 			}
-			definitions = C.CString(string(payload))
-			defer C.free(unsafe.Pointer(definitions))
+			definitions = nativeCString(string(payload))
+			defer nativeFree(unsafe.Pointer(definitions))
 		}
 		if settings.extra != nil {
 			if !json.Valid(settings.extra) {
 				return nil, &RelayError{Code: StatusInvalidJSON, Message: "invalid ATIF agent extra JSON"}
 			}
-			extra = C.CString(string(settings.extra))
-			defer C.free(unsafe.Pointer(extra))
+			extra = nativeCString(string(settings.extra))
+			defer nativeFree(unsafe.Pointer(extra))
 		}
 		var ptr unsafe.Pointer
-		return checkedValue(callStatus(func() C.int32_t {
-			return C.nemo_relay_atif_exporter_create(cSessionID, cAgentName, cAgentVersion, cModelName, trajectory, definitions, extra, &ptr)
+		return checkedValue(callStatus(func() int32 {
+			return ffi.AtifExporterCreate(cSessionID, cAgentName, cAgentVersion, cModelName, trajectory, definitions, extra, &ptr)
 		}), &AtifExporter{ptr: ptr})
 	}
 	newAtofExporterFunc = func(config AtofExporterConfig) (*AtofExporter, error) {
@@ -489,10 +159,10 @@ var (
 		if err != nil {
 			return nil, err
 		}
-		cConfig := C.CString(string(payload))
-		defer C.free(unsafe.Pointer(cConfig))
+		cConfig := nativeCString(string(payload))
+		defer nativeFree(unsafe.Pointer(cConfig))
 		var ptr unsafe.Pointer
-		return checkedValue(callStatus(func() C.int32_t { return C.nemo_relay_atof_exporter_create(cConfig, &ptr) }), &AtofExporter{ptr: ptr})
+		return checkedValue(callStatus(func() int32 { return ffi.AtofExporterCreate(cConfig, &ptr) }), &AtofExporter{ptr: ptr})
 	}
 )
 
@@ -504,19 +174,19 @@ func nativeError(code StatusCode) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	message := "unknown nemo_relay error"
-	if ptr := C.nemo_relay_last_error(); ptr != nil {
-		message = C.GoString(ptr)
+	if ptr := ffi.LastError(); ptr != nil {
+		message = nativeGoString(ptr)
 	}
 	err := &RelayError{Code: code, Message: message}
-	var count C.uintptr_t
-	if ids := C.nemo_relay_last_error_cause_ids(&count); count != 0 {
+	var count uintptr
+	if ids := ffi.LastErrorCauseIds(&count); count != 0 {
 		copied := append([]uint64(nil), unsafe.Slice((*uint64)(unsafe.Pointer(ids)), int(count))...)
 		return &callbackFailure{ids: copied, causes: []error{err}}
 	}
 	return err
 }
 func lastError() error { return nativeError(StatusUnknown) }
-func checkStatus(status C.int32_t) error {
+func checkStatus(status int32) error {
 	if status == 0 {
 		return nil
 	}
@@ -524,7 +194,7 @@ func checkStatus(status C.int32_t) error {
 }
 
 // callStatus keeps an FFI call and its thread-local error read on one OS thread.
-func callStatus(call func() C.int32_t) error {
+func callStatus(call func() int32) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	return checkStatus(call())
@@ -537,7 +207,7 @@ var (
 	scopeOwners   = map[string]uint64{}
 )
 
-func pushPinned(call func() C.int32_t) error {
+func pushPinned(call func() int32) error {
 	runtime.LockOSThread()
 	if err := callStatus(call); err != nil {
 		runtime.UnlockOSThread()
@@ -596,14 +266,14 @@ func callPointer[P comparable](call func() P) (P, error) {
 	return ptr, nil
 }
 
-func cTimestampMicros(timestamp time.Time) *C.int64_t {
-	ptr := (*C.int64_t)(C.malloc(C.size_t(unsafe.Sizeof(C.int64_t(0)))))
-	*ptr = C.int64_t(timestamp.UTC().UnixMicro())
+func cTimestampMicros(timestamp time.Time) *int64 {
+	ptr := (*int64)(nativeMalloc(uintptr(unsafe.Sizeof(int64(0)))))
+	*ptr = int64(timestamp.UTC().UnixMicro())
 	return ptr
 }
 
-func cLogSeverity(severity LogSeverity) (*C.int32_t, error) {
-	var value C.int32_t
+func cLogSeverity(severity LogSeverity) (*int32, error) {
+	var value int32
 	switch severity {
 	case LogSeverityTrace:
 		value = 0
@@ -618,7 +288,7 @@ func cLogSeverity(severity LogSeverity) (*C.int32_t, error) {
 	default:
 		return nil, fmt.Errorf("invalid log severity %q", severity)
 	}
-	ptr := (*C.int32_t)(C.malloc(C.size_t(unsafe.Sizeof(value))))
+	ptr := (*int32)(nativeMalloc(uintptr(unsafe.Sizeof(value))))
 	*ptr = value
 	return ptr, nil
 }
@@ -679,30 +349,30 @@ func RegisterConditionalMiddlewareGuardrail(name string, kinds []RuntimeRegistra
 		return err
 	}
 	id := registerClosure(fn)
-	cName := C.CString(name)
-	cKinds := C.CString(string(kindsJSON))
-	cRegistrationName := C.CString(registrationName)
-	defer C.free(unsafe.Pointer(cName))
-	defer C.free(unsafe.Pointer(cKinds))
-	defer C.free(unsafe.Pointer(cRegistrationName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_register_conditional_middleware_guardrail(
+	cName := nativeCString(name)
+	cKinds := nativeCString(string(kindsJSON))
+	cRegistrationName := nativeCString(registrationName)
+	defer nativeFree(unsafe.Pointer(cName))
+	defer nativeFree(unsafe.Pointer(cKinds))
+	defer nativeFree(unsafe.Pointer(cRegistrationName))
+	return callStatus(func() int32 {
+		return ffi.RegisterConditionalMiddlewareGuardrail(
 			cName,
 			cKinds,
 			cRegistrationName,
-			C.NemoRelayConditionalMiddlewareGuardrailFn(C.goConditionalMiddlewareGuardrailTrampoline),
+			nativeGoConditionalMiddlewareGuardrailTrampoline,
 			id,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
 
 // DeregisterConditionalMiddlewareGuardrail removes a gate and reports whether it existed.
 func DeregisterConditionalMiddlewareGuardrail(name string) (bool, error) {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	var removed C.bool
-	if err := callStatus(func() C.int32_t { return C.nemo_relay_deregister_conditional_middleware_guardrail(cName, &removed) }); err != nil {
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	var removed bool
+	if err := callStatus(func() int32 { return ffi.DeregisterConditionalMiddlewareGuardrail(cName, &removed) }); err != nil {
 		return false, err
 	}
 	return bool(removed), nil
@@ -710,22 +380,22 @@ func DeregisterConditionalMiddlewareGuardrail(name string) (bool, error) {
 
 // ListRuntimeRegistrations returns global registrations, optionally filtered by kind.
 func ListRuntimeRegistrations(kinds []RuntimeRegistrationKind) ([]RuntimeRegistrationIdentity, error) {
-	var cKinds *C.char
+	var cKinds *byte
 	if kinds != nil {
 		payload, err := json.Marshal(kinds)
 		if err != nil {
 			return nil, err
 		}
-		cKinds = C.CString(string(payload))
-		defer C.free(unsafe.Pointer(cKinds))
+		cKinds = nativeCString(string(payload))
+		defer nativeFree(unsafe.Pointer(cKinds))
 	}
-	var out *C.char
-	if err := callStatus(func() C.int32_t { return C.nemo_relay_list_runtime_registrations(cKinds, &out) }); err != nil {
+	var out *byte
+	if err := callStatus(func() int32 { return ffi.ListRuntimeRegistrations(cKinds, &out) }); err != nil {
 		return nil, err
 	}
-	defer C.nemo_relay_string_free(out)
+	defer ffi.StringFree(out)
 	var registrations []RuntimeRegistrationIdentity
-	if err := json.Unmarshal([]byte(C.GoString(out)), &registrations); err != nil {
+	if err := json.Unmarshal([]byte(nativeGoString(out)), &registrations); err != nil {
 		return nil, err
 	}
 	return registrations, nil
@@ -737,12 +407,12 @@ func ListRuntimeRegistrations(kinds []RuntimeRegistrationKind) ([]RuntimeRegistr
 
 type scopeOptions struct {
 	parentHandle *ScopeHandle // retains the borrowed native handle through the FFI call
-	parent       *C.FfiScopeHandle
+	parent       *nativeFfiScopeHandle
 	attributes   uint32
-	data         *C.char
-	metadata     *C.char
-	input        *C.char
-	timestamp    *C.int64_t
+	data         *byte
+	metadata     *byte
+	input        *byte
+	timestamp    *int64
 }
 
 // ScopeOption is a functional option that configures optional parameters for
@@ -776,7 +446,7 @@ func WithScopeAttributes(attrs uint32) ScopeOption {
 // handle. Scope start events use [WithInput] for their semantic event payload.
 func WithData(data json.RawMessage) ScopeOption {
 	return func(o *scopeOptions) {
-		o.data = C.CString(string(data))
+		o.data = nativeCString(string(data))
 	}
 }
 
@@ -785,7 +455,7 @@ func WithData(data json.RawMessage) ScopeOption {
 // info) as opposed to the primary data payload.
 func WithMetadata(metadata json.RawMessage) ScopeOption {
 	return func(o *scopeOptions) {
-		o.metadata = C.CString(string(metadata))
+		o.metadata = nativeCString(string(metadata))
 	}
 }
 
@@ -793,7 +463,7 @@ func WithMetadata(metadata json.RawMessage) ScopeOption {
 // This is exported as the scope Start event input rather than as scope data.
 func WithInput(input json.RawMessage) ScopeOption {
 	return func(o *scopeOptions) {
-		o.input = C.CString(string(input))
+		o.input = nativeCString(string(input))
 	}
 }
 
@@ -808,9 +478,9 @@ func WithScopeTimestamp(timestamp time.Time) ScopeOption {
 }
 
 type scopeEndOptions struct {
-	output    *C.char
-	metadata  *C.char
-	timestamp *C.int64_t
+	output    *byte
+	metadata  *byte
+	timestamp *int64
 }
 
 // ScopeEndOption is a functional option that configures optional parameters for
@@ -821,7 +491,7 @@ type ScopeEndOption func(*scopeEndOptions)
 // WithOutput attaches an arbitrary JSON semantic output payload to the scope end event.
 func WithOutput(output json.RawMessage) ScopeEndOption {
 	return func(o *scopeEndOptions) {
-		o.output = C.CString(string(output))
+		o.output = nativeCString(string(output))
 	}
 }
 
@@ -831,7 +501,7 @@ func WithOutput(output json.RawMessage) ScopeEndOption {
 // keys.
 func WithScopeEndMetadata(metadata json.RawMessage) ScopeEndOption {
 	return func(o *scopeEndOptions) {
-		o.metadata = C.CString(string(metadata))
+		o.metadata = nativeCString(string(metadata))
 	}
 }
 
@@ -877,24 +547,24 @@ func PushScope(name string, scopeType ScopeType, opts ...ScopeOption) (*ScopeHan
 	}
 	defer runtime.KeepAlive(o.parentHandle)
 
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
 	if o.data != nil {
-		defer C.free(unsafe.Pointer(o.data))
+		defer nativeFree(unsafe.Pointer(o.data))
 	}
 	if o.metadata != nil {
-		defer C.free(unsafe.Pointer(o.metadata))
+		defer nativeFree(unsafe.Pointer(o.metadata))
 	}
 	if o.input != nil {
-		defer C.free(unsafe.Pointer(o.input))
+		defer nativeFree(unsafe.Pointer(o.input))
 	}
 	if o.timestamp != nil {
-		defer C.free(unsafe.Pointer(o.timestamp))
+		defer nativeFree(unsafe.Pointer(o.timestamp))
 	}
 
-	var out *C.FfiScopeHandle
-	if err := pushPinned(func() C.int32_t {
-		return C.nemo_relay_push_scope(cName, C.int32_t(scopeType), o.parent, C.uint32_t(o.attributes), o.data, o.metadata, o.input, o.timestamp, &out)
+	var out *nativeFfiScopeHandle
+	if err := pushPinned(func() int32 {
+		return ffi.PushScope(cName, int32(scopeType), o.parent, uint32(o.attributes), o.data, o.metadata, o.input, o.timestamp, &out)
 	}); err != nil {
 		return nil, err
 	}
@@ -918,19 +588,19 @@ func PopScope(handle *ScopeHandle, opts ...ScopeEndOption) error {
 		opt(o)
 	}
 	if o.output != nil {
-		defer C.free(unsafe.Pointer(o.output))
+		defer nativeFree(unsafe.Pointer(o.output))
 	}
 	if o.metadata != nil {
-		defer C.free(unsafe.Pointer(o.metadata))
+		defer nativeFree(unsafe.Pointer(o.metadata))
 	}
 	if o.timestamp != nil {
-		defer C.free(unsafe.Pointer(o.timestamp))
+		defer nativeFree(unsafe.Pointer(o.timestamp))
 	}
 	pinned, err := scopeOwnedHere(handle.UUID())
 	if err != nil {
 		return err
 	}
-	if err := callStatus(func() C.int32_t { return C.nemo_relay_pop_scope(handle.ptr, o.output, o.metadata, o.timestamp) }); err != nil {
+	if err := callStatus(func() int32 { return ffi.PopScope(handle.ptr, o.output, o.metadata, o.timestamp) }); err != nil {
 		return err
 	}
 	if pinned {
@@ -944,24 +614,24 @@ func PopScope(handle *ScopeHandle, opts ...ScopeEndOption) error {
 // ---------------------------------------------------------------------------
 
 type eventOptions struct {
-	category           *C.char
-	categoryProfile    *C.char
+	category           *byte
+	categoryProfile    *byte
 	categoryProfileErr error
 	parentHandle       *ScopeHandle // retains the borrowed native handle through the FFI call
-	parent             *C.FfiScopeHandle
-	data               *C.char
-	dataSchema         *C.char
-	metadata           *C.char
+	parent             *nativeFfiScopeHandle
+	data               *byte
+	dataSchema         *byte
+	metadata           *byte
 	severity           LogSeverity
-	timestamp          *C.int64_t
+	timestamp          *int64
 }
 
 // replaceCString replaces an option-owned C string and frees its prior value.
-func replaceCString(slot **C.char, value string) {
+func replaceCString(slot **byte, value string) {
 	if *slot != nil {
-		C.free(unsafe.Pointer(*slot))
+		nativeFree(unsafe.Pointer(*slot))
 	}
-	*slot = C.CString(value)
+	*slot = nativeCString(value)
 }
 
 // DataSchema identifies the name and version of a structured mark payload.
@@ -1047,7 +717,7 @@ func WithEventCategoryProfile(profile json.RawMessage) EventOption {
 	return func(o *eventOptions) {
 		o.categoryProfileErr = nil
 		if o.categoryProfile != nil {
-			C.free(unsafe.Pointer(o.categoryProfile))
+			nativeFree(unsafe.Pointer(o.categoryProfile))
 			o.categoryProfile = nil
 		}
 		if profile != nil && !json.Valid(profile) {
@@ -1082,41 +752,41 @@ func EmitEvent(name string, opts ...EventOption) error {
 		opt(o)
 	}
 	defer runtime.KeepAlive(o.parentHandle)
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
 	if o.data != nil {
-		defer C.free(unsafe.Pointer(o.data))
+		defer nativeFree(unsafe.Pointer(o.data))
 	}
 	if o.dataSchema != nil {
-		defer C.free(unsafe.Pointer(o.dataSchema))
+		defer nativeFree(unsafe.Pointer(o.dataSchema))
 	}
 	if o.metadata != nil {
-		defer C.free(unsafe.Pointer(o.metadata))
+		defer nativeFree(unsafe.Pointer(o.metadata))
 	}
 	if o.category != nil {
-		defer C.free(unsafe.Pointer(o.category))
+		defer nativeFree(unsafe.Pointer(o.category))
 	}
 	if o.categoryProfile != nil {
-		defer C.free(unsafe.Pointer(o.categoryProfile))
+		defer nativeFree(unsafe.Pointer(o.categoryProfile))
 	}
 	if o.timestamp != nil {
-		defer C.free(unsafe.Pointer(o.timestamp))
+		defer nativeFree(unsafe.Pointer(o.timestamp))
 	}
 	if o.categoryProfileErr != nil {
 		return o.categoryProfileErr
 	}
-	var severity *C.int32_t
+	var severity *int32
 	if o.severity != "" {
 		var err error
 		severity, err = cLogSeverity(o.severity)
 		if err != nil {
 			return err
 		}
-		defer C.free(unsafe.Pointer(severity))
+		defer nativeFree(unsafe.Pointer(severity))
 	}
 
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_event(cName, o.parent, o.data, o.dataSchema, o.metadata, severity, o.category, o.categoryProfile, o.timestamp)
+	return callStatus(func() int32 {
+		return ffi.Event(cName, o.parent, o.data, o.dataSchema, o.metadata, severity, o.category, o.categoryProfile, o.timestamp)
 	})
 }
 
@@ -1154,10 +824,10 @@ type MetricMeasurement struct {
 }
 
 type metricOptions struct {
-	parent       *C.FfiScopeHandle
+	parent       *nativeFfiScopeHandle
 	parentHandle *ScopeHandle // prevents GC of the ScopeHandle during the FFI call
-	metadata     *C.char
-	timestamp    *C.int64_t
+	metadata     *byte
+	timestamp    *int64
 }
 
 // MetricOption configures optional fields for [EmitMetric].
@@ -1199,18 +869,18 @@ func EmitMetric(name string, measurements []MetricMeasurement, opts ...MetricOpt
 	for _, opt := range opts {
 		opt(o)
 	}
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	cMeasurements := C.CString(string(encoded))
-	defer C.free(unsafe.Pointer(cMeasurements))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	cMeasurements := nativeCString(string(encoded))
+	defer nativeFree(unsafe.Pointer(cMeasurements))
 	if o.metadata != nil {
-		defer C.free(unsafe.Pointer(o.metadata))
+		defer nativeFree(unsafe.Pointer(o.metadata))
 	}
 	if o.timestamp != nil {
-		defer C.free(unsafe.Pointer(o.timestamp))
+		defer nativeFree(unsafe.Pointer(o.timestamp))
 	}
-	err = callStatus(func() C.int32_t {
-		return C.nemo_relay_metric_json(cName, o.parent, cMeasurements, o.metadata, o.timestamp)
+	err = callStatus(func() int32 {
+		return ffi.MetricJson(cName, o.parent, cMeasurements, o.metadata, o.timestamp)
 	})
 	runtime.KeepAlive(o.parentHandle)
 	return err
@@ -1230,12 +900,12 @@ type toolCallOptions struct {
 	executionOptions      ExecutionOptions
 	hasExecutionOptions   bool
 	parentHandle          *ScopeHandle // retains the borrowed native handle through the FFI call
-	parent                *C.FfiScopeHandle
+	parent                *nativeFfiScopeHandle
 	attributes            uint32
-	data                  *C.char
-	metadata              *C.char
-	toolCallID            *C.char
-	timestamp             *C.int64_t
+	data                  *byte
+	metadata              *byte
+	toolCallID            *byte
+	timestamp             *int64
 }
 
 // ExecutionOptions chooses which middleware stages run for one managed call.
@@ -1248,8 +918,8 @@ type ExecutionOptions struct {
 }
 
 // skipStages converts the selected stages to the C API skip flags.
-func (o ExecutionOptions) skipStages() C.uint32_t {
-	var stages C.uint32_t
+func (o ExecutionOptions) skipStages() uint32 {
+	var stages uint32
 	if o.SkipConditionalExecution {
 		stages |= 1
 	}
@@ -1309,31 +979,31 @@ func WithToolExecutionContext(context json.RawMessage) ToolCallOption {
 }
 
 func normalizeApplicationContext(input []byte) (json.RawMessage, error) {
-	var output *C.char
-	failure := callStatus(func() C.int32_t {
-		return C.nemo_relay_application_execution_context_normalize_json(
-			(*C.uint8_t)(unsafe.Pointer(unsafe.SliceData(input))), C.uintptr_t(len(input)), &output)
+	var output *byte
+	failure := callStatus(func() int32 {
+		return ffi.ApplicationExecutionContextNormalizeJson(
+			(*uint8)(unsafe.Pointer(unsafe.SliceData(input))), uintptr(len(input)), &output)
 	})
 	runtime.KeepAlive(input)
 	if failure != nil {
 		return nil, failure
 	}
-	defer C.nemo_relay_string_free(output)
-	return json.RawMessage(C.GoString(output)), nil
+	defer ffi.StringFree(output)
+	return json.RawMessage(nativeGoString(output)), nil
 }
 
 func normalizeApplicationContextValue(input []byte, remaining int) (json.RawMessage, error) {
-	var output *C.char
-	failure := callStatus(func() C.int32_t {
-		return C.nemo_relay_application_execution_context_value_normalize_json(
-			(*C.uint8_t)(unsafe.Pointer(unsafe.SliceData(input))), C.uintptr_t(len(input)), C.uintptr_t(remaining), &output)
+	var output *byte
+	failure := callStatus(func() int32 {
+		return ffi.ApplicationExecutionContextValueNormalizeJson(
+			(*uint8)(unsafe.Pointer(unsafe.SliceData(input))), uintptr(len(input)), uintptr(remaining), &output)
 	})
 	runtime.KeepAlive(input)
 	if failure != nil {
 		return nil, failure
 	}
-	defer C.nemo_relay_string_free(output)
-	return json.RawMessage(C.GoString(output)), nil
+	defer ffi.StringFree(output)
+	return json.RawMessage(nativeGoString(output)), nil
 }
 
 // WithApplicationExecutionContext snapshots typed application context for managed
@@ -1392,7 +1062,7 @@ func WithToolAttributes(attrs uint32) ToolCallOption {
 // null.
 func WithToolData(data json.RawMessage) ToolCallOption {
 	return func(o *toolCallOptions) {
-		o.data = C.CString(string(data))
+		o.data = nativeCString(string(data))
 	}
 }
 
@@ -1400,7 +1070,7 @@ func WithToolData(data json.RawMessage) ToolCallOption {
 // events. Metadata is typically used for operational context (e.g., trace IDs).
 func WithToolMetadata(metadata json.RawMessage) ToolCallOption {
 	return func(o *toolCallOptions) {
-		o.metadata = C.CString(string(metadata))
+		o.metadata = nativeCString(string(metadata))
 	}
 }
 
@@ -1411,7 +1081,7 @@ func WithToolMetadata(metadata json.RawMessage) ToolCallOption {
 // the tool call ID unset.
 func WithToolCallID(id string) ToolCallOption {
 	return func(o *toolCallOptions) {
-		o.toolCallID = C.CString(id)
+		o.toolCallID = nativeCString(id)
 	}
 }
 
@@ -1427,16 +1097,16 @@ func WithToolTimestamp(timestamp time.Time) ToolCallOption {
 
 func freeToolOpts(o *toolCallOptions) {
 	if o.data != nil {
-		C.free(unsafe.Pointer(o.data))
+		nativeFree(unsafe.Pointer(o.data))
 	}
 	if o.metadata != nil {
-		C.free(unsafe.Pointer(o.metadata))
+		nativeFree(unsafe.Pointer(o.metadata))
 	}
 	if o.toolCallID != nil {
-		C.free(unsafe.Pointer(o.toolCallID))
+		nativeFree(unsafe.Pointer(o.toolCallID))
 	}
 	if o.timestamp != nil {
-		C.free(unsafe.Pointer(o.timestamp))
+		nativeFree(unsafe.Pointer(o.timestamp))
 	}
 }
 
@@ -1464,14 +1134,14 @@ func ToolCall(name string, args json.RawMessage, opts ...ToolCallOption) (*ToolH
 		return nil, fmt.Errorf("execution context requires ToolCallExecute")
 	}
 
-	cName := C.CString(name)
-	cArgs := C.CString(string(args))
-	defer C.free(unsafe.Pointer(cName))
-	defer C.free(unsafe.Pointer(cArgs))
+	cName := nativeCString(name)
+	cArgs := nativeCString(string(args))
+	defer nativeFree(unsafe.Pointer(cName))
+	defer nativeFree(unsafe.Pointer(cArgs))
 
-	var out *C.FfiToolHandle
-	if err := callStatus(func() C.int32_t {
-		return C.nemo_relay_tool_call(cName, cArgs, o.parent, C.uint32_t(o.attributes), o.data, o.metadata, o.toolCallID, o.timestamp, &out)
+	var out *nativeFfiToolHandle
+	if err := callStatus(func() int32 {
+		return ffi.ToolCall(cName, cArgs, o.parent, uint32(o.attributes), o.data, o.metadata, o.toolCallID, o.timestamp, &out)
 	}); err != nil {
 		return nil, err
 	}
@@ -1504,11 +1174,11 @@ func ToolCallEnd(handle *ToolHandle, result ToolExecutionResult, opts ...ToolCal
 	if err != nil {
 		return err
 	}
-	cResult := C.CString(string(resultJSON))
-	defer C.free(unsafe.Pointer(cResult))
+	cResult := nativeCString(string(resultJSON))
+	defer nativeFree(unsafe.Pointer(cResult))
 
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_tool_call_end(handle.ptr, cResult, o.data, o.metadata, o.timestamp)
+	return callStatus(func() int32 {
+		return ffi.ToolCallEnd(handle.ptr, cResult, o.data, o.metadata, o.timestamp)
 	})
 }
 
@@ -1530,7 +1200,7 @@ func ToolCallExecute(name string, args json.RawMessage, fn ToolExecutionFunc, op
 	defer runtime.KeepAlive(o.parentHandle)
 	defer freeToolOpts(o)
 
-	var cExecutionContext *C.char
+	var cExecutionContext *byte
 	if o.executionContextError != nil {
 		return ToolExecutionResult{}, o.executionContextError
 	}
@@ -1540,8 +1210,8 @@ func ToolCallExecute(name string, args json.RawMessage, fn ToolExecutionFunc, op
 		if !json.Valid(o.executionContext) {
 			return ToolExecutionResult{}, fmt.Errorf("execution context must be valid JSON")
 		}
-		cExecutionContext = C.CString(string(o.executionContext))
-		defer C.free(unsafe.Pointer(cExecutionContext))
+		cExecutionContext = nativeCString(string(o.executionContext))
+		defer nativeFree(unsafe.Pointer(cExecutionContext))
 	}
 
 	cancellation, stopCancellation, err := callCancellation(o.ctx)
@@ -1551,19 +1221,19 @@ func ToolCallExecute(name string, args json.RawMessage, fn ToolExecutionFunc, op
 	defer stopCancellation()
 	id := registerClosure(fn)
 
-	cName := C.CString(name)
-	cArgs := C.CString(string(args))
-	defer C.free(unsafe.Pointer(cName))
-	defer C.free(unsafe.Pointer(cArgs))
+	cName := nativeCString(name)
+	cArgs := nativeCString(string(args))
+	defer nativeFree(unsafe.Pointer(cName))
+	defer nativeFree(unsafe.Pointer(cArgs))
 
-	var out *C.char
-	err = callStatus(func() C.int32_t {
-		return C.nemo_relay_tool_call_execute(
+	var out *byte
+	err = callStatus(func() int32 {
+		return ffi.ToolCallExecute(
 			cName, cArgs,
-			C.NemoRelayToolExecFn(C.goToolExecTrampoline),
+			nativeGoToolExecTrampoline,
 			id,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
-			o.parent, C.uint32_t(o.attributes),
+			nativeGoFreeTrampoline,
+			o.parent, uint32(o.attributes),
 			o.data, o.metadata,
 			o.toolCallID, o.executionOptions.skipStages(), cExecutionContext, cancellation, &out,
 		)
@@ -1572,13 +1242,13 @@ func ToolCallExecute(name string, args json.RawMessage, fn ToolExecutionFunc, op
 	if err != nil {
 		return ToolExecutionResult{}, nativeExecutionError(o.ctx, err)
 	}
-	result, err := decodeToolExecutionResult([]byte(C.GoString(out)))
+	result, err := decodeToolExecutionResult([]byte(nativeGoString(out)))
 
 	if err != nil {
-		C.nemo_relay_string_free(out)
+		ffi.StringFree(out)
 		return ToolExecutionResult{}, err
 	}
-	C.nemo_relay_string_free(out)
+	ffi.StringFree(out)
 	return result, nil
 }
 
@@ -1587,7 +1257,7 @@ func ToolCallExecute(name string, args json.RawMessage, fn ToolExecutionFunc, op
 // ---------------------------------------------------------------------------
 
 type llmCallOptions struct {
-	executionContext     *C.char
+	executionContext     *byte
 	executionContextErr  error
 	requestCodecErr      error
 	responseCodecErr     error
@@ -1599,21 +1269,21 @@ type llmCallOptions struct {
 	executionOptions    ExecutionOptions
 	hasExecutionOptions bool
 	parentHandle        *ScopeHandle // retains the borrowed native handle through the FFI call
-	parent              *C.FfiScopeHandle
+	parent              *nativeFfiScopeHandle
 	attributes          uint32
-	data                *C.char
-	metadata            *C.char
-	modelName           *C.char
-	timestamp           *C.int64_t
-	requestCodec        *C.FfiCodecHandle
+	data                *byte
+	metadata            *byte
+	modelName           *byte
+	timestamp           *int64
+	requestCodec        *nativeFfiCodecHandle
 	requestCodecHandle  *CodecHandle
-	annotatedRequest    *C.char
-	annotatedResponse   *C.char
-	codecDecode         C.NemoRelayCodecDecodeFn
-	codecEncode         C.NemoRelayCodecEncodeFn
+	annotatedRequest    *byte
+	annotatedResponse   *byte
+	codecDecode         nativeCallback
+	codecEncode         nativeCallback
 	codecUserData       unsafe.Pointer
-	codecFreeFn         C.NemoRelayFreeFn
-	responseCodec       *C.FfiCodecHandle
+	codecFreeFn         nativeCallback
+	responseCodec       *nativeFfiCodecHandle
 	responseCodecHandle *CodecHandle // prevents GC of the CodecHandle during FFI calls
 }
 
@@ -1652,7 +1322,7 @@ func WithLLMAttributes(attrs uint32) LLMCallOption {
 // data is the sanitized response unless that value is JSON null.
 func WithLLMData(data json.RawMessage) LLMCallOption {
 	return func(o *llmCallOptions) {
-		o.data = C.CString(string(data))
+		o.data = nativeCString(string(data))
 	}
 }
 
@@ -1660,7 +1330,7 @@ func WithLLMData(data json.RawMessage) LLMCallOption {
 // events. Metadata is typically used for operational context (e.g., trace IDs).
 func WithLLMMetadata(metadata json.RawMessage) LLMCallOption {
 	return func(o *llmCallOptions) {
-		o.metadata = C.CString(string(metadata))
+		o.metadata = nativeCString(string(metadata))
 	}
 }
 
@@ -1670,7 +1340,7 @@ func WithLLMMetadata(metadata json.RawMessage) LLMCallOption {
 // this option to leave the model name unset.
 func WithLLMModelName(name string) LLMCallOption {
 	return func(o *llmCallOptions) {
-		o.modelName = C.CString(name)
+		o.modelName = nativeCString(name)
 	}
 }
 
@@ -1696,13 +1366,13 @@ func (codec CodecFunc) applyRequestCodec(o *llmCallOptions) {
 		unregisterClosure(o.codecUserData)
 	}
 	if o.requestCodec != nil {
-		C.nemo_relay_codec_free(o.requestCodec)
+		ffi.CodecFree(o.requestCodec)
 	}
 	o.requestCodec, o.requestCodecHandle = nil, nil
 	o.codecUserData = registerClosure(&codec)
-	o.codecDecode = C.NemoRelayCodecDecodeFn(C.goCodecDecodeTrampoline)
-	o.codecEncode = C.NemoRelayCodecEncodeFn(C.goCodecEncodeTrampoline)
-	o.codecFreeFn = C.NemoRelayFreeFn(C.goFreeTrampoline)
+	o.codecDecode = nativeGoCodecDecodeTrampoline
+	o.codecEncode = nativeGoCodecEncodeTrampoline
+	o.codecFreeFn = nativeGoFreeTrampoline
 }
 
 func (codec *CodecHandle) applyRequestCodec(o *llmCallOptions) {
@@ -1712,7 +1382,7 @@ func (codec *CodecHandle) applyRequestCodec(o *llmCallOptions) {
 	}
 	o.codecUserData, o.codecDecode, o.codecEncode, o.codecFreeFn = nil, nil, nil, nil
 	if o.requestCodec != nil {
-		C.nemo_relay_codec_free(o.requestCodec)
+		ffi.CodecFree(o.requestCodec)
 	}
 	o.requestCodec, o.requestCodecHandle = nil, codec
 	if codec != nil {
@@ -1728,7 +1398,7 @@ func (codec *CodecHandle) applyRequestCodec(o *llmCallOptions) {
 func WithLLMAnnotatedRequest(annotation json.RawMessage) LLMCallOption {
 	return func(o *llmCallOptions) {
 		if o.annotatedRequest != nil {
-			C.free(unsafe.Pointer(o.annotatedRequest))
+			nativeFree(unsafe.Pointer(o.annotatedRequest))
 		}
 		o.annotatedRequest = nil
 		o.annotatedRequestErr = nil
@@ -1736,7 +1406,7 @@ func WithLLMAnnotatedRequest(annotation json.RawMessage) LLMCallOption {
 			o.annotatedRequestErr = &RelayError{Code: StatusInvalidJSON, Message: "invalid LLM annotation JSON"}
 			return
 		}
-		o.annotatedRequest = C.CString(string(annotation))
+		o.annotatedRequest = nativeCString(string(annotation))
 	}
 }
 
@@ -1744,7 +1414,7 @@ func WithLLMAnnotatedRequest(annotation json.RawMessage) LLMCallOption {
 func WithLLMAnnotatedResponse(annotation json.RawMessage) LLMCallOption {
 	return func(o *llmCallOptions) {
 		if o.annotatedResponse != nil {
-			C.free(unsafe.Pointer(o.annotatedResponse))
+			nativeFree(unsafe.Pointer(o.annotatedResponse))
 		}
 		o.annotatedResponse = nil
 		o.annotatedResponseErr = nil
@@ -1752,7 +1422,7 @@ func WithLLMAnnotatedResponse(annotation json.RawMessage) LLMCallOption {
 			o.annotatedResponseErr = &RelayError{Code: StatusInvalidJSON, Message: "invalid LLM annotation JSON"}
 			return
 		}
-		o.annotatedResponse = C.CString(string(annotation))
+		o.annotatedResponse = nativeCString(string(annotation))
 	}
 }
 
@@ -1764,7 +1434,7 @@ func WithLLMAnnotatedResponse(annotation json.RawMessage) LLMCallOption {
 // freed when garbage collected. Do not copy a CodecHandle value.
 type CodecHandle struct {
 	mu  sync.RWMutex
-	ptr *C.FfiCodecHandle
+	ptr *nativeFfiCodecHandle
 }
 
 // NewOpenAIChatCodec creates a codec for the OpenAI Chat Completions API.
@@ -1773,7 +1443,7 @@ type CodecHandle struct {
 // [WithLLMResponseCodec] to enable structured request and response handling for
 // OpenAI Chat payloads.
 func NewOpenAIChatCodec() *CodecHandle {
-	return newCodecHandle(C.nemo_relay_codec_new(C.NEMO_RELAY_CODEC_OPENAI_CHAT, nil))
+	return newCodecHandle(ffi.CodecNew(nativeCodecOpenaiChat, nil))
 }
 
 // NewOpenAIResponsesCodec creates a codec for the OpenAI Responses API.
@@ -1782,7 +1452,7 @@ func NewOpenAIChatCodec() *CodecHandle {
 // [WithLLMResponseCodec] to enable structured request and response handling for
 // OpenAI Responses payloads.
 func NewOpenAIResponsesCodec() *CodecHandle {
-	return newCodecHandle(C.nemo_relay_codec_new(C.NEMO_RELAY_CODEC_OPENAI_RESPONSES, nil))
+	return newCodecHandle(ffi.CodecNew(nativeCodecOpenaiResponses, nil))
 }
 
 // NewAnthropicMessagesCodec creates a codec for the Anthropic Messages API.
@@ -1791,7 +1461,7 @@ func NewOpenAIResponsesCodec() *CodecHandle {
 // [WithLLMResponseCodec] to enable structured request and response handling for
 // Anthropic Messages payloads.
 func NewAnthropicMessagesCodec() *CodecHandle {
-	return newCodecHandle(C.nemo_relay_codec_new(C.NEMO_RELAY_CODEC_ANTHROPIC_MESSAGES, nil))
+	return newCodecHandle(ffi.CodecNew(nativeCodecAnthropicMessages, nil))
 }
 
 // NewGeminiGenerateContentCodec creates a codec for the Gemini generateContent API.
@@ -1800,12 +1470,12 @@ func NewAnthropicMessagesCodec() *CodecHandle {
 // [WithLLMResponseCodec] to enable structured request and response handling for
 // Gemini generateContent payloads.
 func NewGeminiGenerateContentCodec() *CodecHandle {
-	return newCodecHandle(C.nemo_relay_codec_new(C.NEMO_RELAY_CODEC_GEMINI_GENERATE_CONTENT, nil))
+	return newCodecHandle(ffi.CodecNew(nativeCodecGeminiGenerateContent, nil))
 }
 
 // NewOCIGenAIChatCodec creates an OCI GenAI request and response codec.
 func NewOCIGenAIChatCodec() *CodecHandle {
-	return newCodecHandle(C.nemo_relay_codec_new(C.NEMO_RELAY_CODEC_OCI_GENAI, nil))
+	return newCodecHandle(ffi.CodecNew(nativeCodecOciGenai, nil))
 }
 
 // ResponseCodecFunc decodes provider response JSON to annotated response JSON.
@@ -1831,15 +1501,15 @@ func NewCustomCodec(request *CodecFunc, response ResponseCodecFunc) (*CodecHandl
 		request = &copy
 	}
 	state := &customCodecCallbacks{request: request, response: response}
-	callbacks := C.NemoRelayCodecCallbacks{user_data: registerClosure(state), free_fn: C.NemoRelayFreeFn(C.goFreeTrampoline)}
+	callbacks := nativeCodecCallbacks{userData: registerClosure(state), freeFn: nativeGoFreeTrampoline}
 	if request != nil {
-		callbacks.decode = C.NemoRelayCodecDecodeFn(C.goCodecDecodeTrampoline)
-		callbacks.encode = C.NemoRelayCodecEncodeFn(C.goCodecEncodeTrampoline)
+		callbacks.decode = nativeGoCodecDecodeTrampoline
+		callbacks.encode = nativeGoCodecEncodeTrampoline
 	}
 	if response != nil {
-		callbacks.decode_response = C.NemoRelayCodecResponseDecodeFn(C.goCodecResponseDecodeTrampoline)
+		callbacks.decodeResponse = nativeGoCodecResponseDecodeTrampoline
 	}
-	ptr, err := callPointer(func() *C.FfiCodecHandle { return C.nemo_relay_codec_new(C.NEMO_RELAY_CODEC_CUSTOM, &callbacks) })
+	ptr, err := callPointer(func() *nativeFfiCodecHandle { return ffi.CodecNew(nativeCodecCustom, &callbacks) })
 	if err != nil {
 		return nil, err
 	}
@@ -1851,7 +1521,7 @@ type customCodecCallbacks struct {
 	response ResponseCodecFunc
 }
 
-func newCodecHandle(ptr *C.FfiCodecHandle) *CodecHandle {
+func newCodecHandle(ptr *nativeFfiCodecHandle) *CodecHandle {
 	handle := &CodecHandle{ptr: ptr}
 	runtime.SetFinalizer(handle, func(h *CodecHandle) { _ = h.Close() })
 	return handle
@@ -1868,18 +1538,18 @@ func (codec *CodecHandle) Close() error {
 	codec.ptr = nil
 	codec.mu.Unlock()
 	if ptr != nil {
-		C.nemo_relay_codec_free(ptr)
+		ffi.CodecFree(ptr)
 	}
 	runtime.SetFinalizer(codec, nil)
 	return nil
 }
-func (codec *CodecHandle) snapshot() (*C.FfiCodecHandle, error) {
+func (codec *CodecHandle) snapshot() (*nativeFfiCodecHandle, error) {
 	if codec == nil {
 		return nil, errors.New("codec handle is nil")
 	}
 	codec.mu.RLock()
 	defer codec.mu.RUnlock()
-	return callPointer(func() *C.FfiCodecHandle { return C.nemo_relay_codec_clone(codec.ptr) })
+	return callPointer(func() *nativeFfiCodecHandle { return ffi.CodecClone(codec.ptr) })
 }
 
 // Decode normalizes a request with this owned codec.
@@ -1888,27 +1558,27 @@ func (codec *CodecHandle) Decode(request LLMRequest) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer C.nemo_relay_codec_free(owned)
+	defer ffi.CodecFree(owned)
 	defer runtime.KeepAlive(codec)
 	request = request.withDefaults()
 	if !json.Valid(request.Headers) || !json.Valid(request.Content) {
 		return nil, &RelayError{Code: StatusInvalidJSON, Message: "invalid LLM request JSON"}
 	}
-	headers := C.CString(string(request.Headers))
-	defer C.free(unsafe.Pointer(headers))
-	content := C.CString(string(request.Content))
-	defer C.free(unsafe.Pointer(content))
-	req, err := callPointer(func() *C.FfiLLMRequest { return C.nemo_relay_llm_request_new(headers, content) })
+	headers := nativeCString(string(request.Headers))
+	defer nativeFree(unsafe.Pointer(headers))
+	content := nativeCString(string(request.Content))
+	defer nativeFree(unsafe.Pointer(content))
+	req, err := callPointer(func() *nativeFfiLLMRequest { return ffi.LlmRequestNew(headers, content) })
 	if err != nil {
 		return nil, err
 	}
-	defer C.nemo_relay_llm_request_free(req)
-	result, err := callPointer(func() *C.char { return C.nemo_relay_codec_decode(owned, req) })
+	defer ffi.LlmRequestFree(req)
+	result, err := callPointer(func() *byte { return ffi.CodecDecode(owned, req) })
 	if err != nil {
 		return nil, err
 	}
-	defer C.nemo_relay_string_free(result)
-	return json.RawMessage(C.GoString(result)), nil
+	defer ffi.StringFree(result)
+	return json.RawMessage(nativeGoString(result)), nil
 }
 
 // Encode overlays annotated changes and returns the complete request value.
@@ -1917,30 +1587,30 @@ func (codec *CodecHandle) Encode(annotated json.RawMessage, original LLMRequest)
 	if err != nil {
 		return LLMRequest{}, err
 	}
-	defer C.nemo_relay_codec_free(owned)
+	defer ffi.CodecFree(owned)
 	defer runtime.KeepAlive(codec)
 	original = original.withDefaults()
 	if !json.Valid(original.Headers) || !json.Valid(original.Content) || !json.Valid(annotated) {
 		return LLMRequest{}, &RelayError{Code: StatusInvalidJSON, Message: "invalid LLM codec input JSON"}
 	}
-	headers := C.CString(string(original.Headers))
-	defer C.free(unsafe.Pointer(headers))
-	content := C.CString(string(original.Content))
-	defer C.free(unsafe.Pointer(content))
-	req, err := callPointer(func() *C.FfiLLMRequest { return C.nemo_relay_llm_request_new(headers, content) })
+	headers := nativeCString(string(original.Headers))
+	defer nativeFree(unsafe.Pointer(headers))
+	content := nativeCString(string(original.Content))
+	defer nativeFree(unsafe.Pointer(content))
+	req, err := callPointer(func() *nativeFfiLLMRequest { return ffi.LlmRequestNew(headers, content) })
 	if err != nil {
 		return LLMRequest{}, err
 	}
-	defer C.nemo_relay_llm_request_free(req)
-	annotation := C.CString(string(annotated))
-	defer C.free(unsafe.Pointer(annotation))
-	result, err := callPointer(func() *C.char { return C.nemo_relay_codec_encode(owned, annotation, req) })
+	defer ffi.LlmRequestFree(req)
+	annotation := nativeCString(string(annotated))
+	defer nativeFree(unsafe.Pointer(annotation))
+	result, err := callPointer(func() *byte { return ffi.CodecEncode(owned, annotation, req) })
 	if err != nil {
 		return LLMRequest{}, err
 	}
-	defer C.nemo_relay_string_free(result)
+	defer ffi.StringFree(result)
 	var request LLMRequest
-	err = json.Unmarshal([]byte(C.GoString(result)), &request)
+	err = json.Unmarshal([]byte(nativeGoString(result)), &request)
 	return request, err
 }
 
@@ -1953,16 +1623,16 @@ func (codec *CodecHandle) DecodeResponse(response json.RawMessage) (json.RawMess
 	if err != nil {
 		return nil, err
 	}
-	defer C.nemo_relay_codec_free(owned)
+	defer ffi.CodecFree(owned)
 	defer runtime.KeepAlive(codec)
-	input := C.CString(string(response))
-	defer C.free(unsafe.Pointer(input))
-	result, err := callPointer(func() *C.char { return C.nemo_relay_codec_decode_response(owned, input) })
+	input := nativeCString(string(response))
+	defer nativeFree(unsafe.Pointer(input))
+	result, err := callPointer(func() *byte { return ffi.CodecDecodeResponse(owned, input) })
 	if err != nil {
 		return nil, err
 	}
-	defer C.nemo_relay_string_free(result)
-	return json.RawMessage(C.GoString(result)), nil
+	defer ffi.StringFree(result)
+	return json.RawMessage(nativeGoString(result)), nil
 }
 
 // WithLLMResponseCodec sets the response codec for this LLM call.
@@ -1973,7 +1643,7 @@ func WithLLMResponseCodec(codec *CodecHandle) LLMCallOption {
 	return func(o *llmCallOptions) {
 		o.responseCodecErr = nil
 		if o.responseCodec != nil {
-			C.nemo_relay_codec_free(o.responseCodec)
+			ffi.CodecFree(o.responseCodec)
 		}
 		o.responseCodec, o.responseCodecHandle = nil, codec
 		if codec != nil {
@@ -1996,12 +1666,12 @@ func WithLLMApplicationExecutionContext(value *LLMApplicationExecutionContext) L
 	}
 	return func(o *llmCallOptions) {
 		if o.executionContext != nil {
-			C.free(unsafe.Pointer(o.executionContext))
+			nativeFree(unsafe.Pointer(o.executionContext))
 		}
 		o.executionContext = nil
 		o.executionContextErr = failure
 		if failure == nil && encoded != nil {
-			o.executionContext = C.CString(string(encoded))
+			o.executionContext = nativeCString(string(encoded))
 		}
 	}
 }
@@ -2018,35 +1688,35 @@ func WithLLMTimestamp(timestamp time.Time) LLMCallOption {
 
 func freeLLMOpts(o *llmCallOptions) {
 	if o.executionContext != nil {
-		C.free(unsafe.Pointer(o.executionContext))
+		nativeFree(unsafe.Pointer(o.executionContext))
 	}
 	if o.requestCodec != nil {
-		C.nemo_relay_codec_free(o.requestCodec)
+		ffi.CodecFree(o.requestCodec)
 	}
 	if o.responseCodec != nil {
-		C.nemo_relay_codec_free(o.responseCodec)
+		ffi.CodecFree(o.responseCodec)
 	}
 	if o.codecUserData != nil {
 		unregisterClosure(o.codecUserData)
 	}
 	if o.annotatedRequest != nil {
-		C.free(unsafe.Pointer(o.annotatedRequest))
+		nativeFree(unsafe.Pointer(o.annotatedRequest))
 	}
 	if o.annotatedResponse != nil {
-		C.free(unsafe.Pointer(o.annotatedResponse))
+		nativeFree(unsafe.Pointer(o.annotatedResponse))
 	}
 
 	if o.data != nil {
-		C.free(unsafe.Pointer(o.data))
+		nativeFree(unsafe.Pointer(o.data))
 	}
 	if o.metadata != nil {
-		C.free(unsafe.Pointer(o.metadata))
+		nativeFree(unsafe.Pointer(o.metadata))
 	}
 	if o.modelName != nil {
-		C.free(unsafe.Pointer(o.modelName))
+		nativeFree(unsafe.Pointer(o.modelName))
 	}
 	if o.timestamp != nil {
-		C.free(unsafe.Pointer(o.timestamp))
+		nativeFree(unsafe.Pointer(o.timestamp))
 	}
 	// responseCodec is borrowed from a CodecHandle kept alive via
 	// responseCodecHandle + runtime.KeepAlive — do not free here.
@@ -2085,23 +1755,23 @@ func LlmCall(name string, request LLMRequest, opts ...LLMCallOption) (*LLMHandle
 		return nil, err
 	}
 
-	cName := C.CString(name)
-	cRequest := C.CString(string(requestJSON))
-	defer C.free(unsafe.Pointer(cName))
-	defer C.free(unsafe.Pointer(cRequest))
+	cName := nativeCString(name)
+	cRequest := nativeCString(string(requestJSON))
+	defer nativeFree(unsafe.Pointer(cName))
+	defer nativeFree(unsafe.Pointer(cRequest))
 
 	if o.codecUserData != nil {
-		callbacks := C.NemoRelayCodecCallbacks{decode: o.codecDecode, encode: o.codecEncode, user_data: o.codecUserData, free_fn: o.codecFreeFn}
-		codec, err := callPointer(func() *C.FfiCodecHandle { return C.nemo_relay_codec_new(C.NEMO_RELAY_CODEC_CUSTOM, &callbacks) })
+		callbacks := nativeCodecCallbacks{decode: o.codecDecode, encode: o.codecEncode, userData: o.codecUserData, freeFn: o.codecFreeFn}
+		codec, err := callPointer(func() *nativeFfiCodecHandle { return ffi.CodecNew(nativeCodecCustom, &callbacks) })
 		o.codecUserData = nil
 		if err != nil {
 			return nil, err
 		}
 		o.requestCodec = codec
 	}
-	var out *C.FfiLLMHandle
-	if err := callStatus(func() C.int32_t {
-		return C.nemo_relay_llm_call(cName, cRequest, o.parent, C.uint32_t(o.attributes), o.data, o.metadata, o.modelName, o.requestCodec, o.annotatedRequest, o.timestamp, &out)
+	var out *nativeFfiLLMHandle
+	if err := callStatus(func() int32 {
+		return ffi.LlmCall(cName, cRequest, o.parent, uint32(o.attributes), o.data, o.metadata, o.modelName, o.requestCodec, o.annotatedRequest, o.timestamp, &out)
 	}); err != nil {
 		return nil, err
 	}
@@ -2129,11 +1799,11 @@ func LlmCallEnd(handle *LLMHandle, response json.RawMessage, opts ...LLMCallOpti
 		return fmt.Errorf("execution options require a managed LLM execute call")
 	}
 
-	cResponse := C.CString(string(response))
-	defer C.free(unsafe.Pointer(cResponse))
+	cResponse := nativeCString(string(response))
+	defer nativeFree(unsafe.Pointer(cResponse))
 
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_llm_call_end(handle.ptr, cResponse, o.data, o.metadata, o.responseCodec, o.annotatedResponse, o.timestamp)
+	return callStatus(func() int32 {
+		return ffi.LlmCallEnd(handle.ptr, cResponse, o.data, o.metadata, o.responseCodec, o.annotatedResponse, o.timestamp)
 	})
 }
 
@@ -2176,19 +1846,19 @@ func LlmCallExecute(name string, request LLMRequest, fn LLMExecutionFunc, opts .
 
 	id := registerClosure(fn)
 
-	cName := C.CString(name)
-	cRequest := C.CString(string(requestJSON))
-	defer C.free(unsafe.Pointer(cName))
-	defer C.free(unsafe.Pointer(cRequest))
+	cName := nativeCString(name)
+	cRequest := nativeCString(string(requestJSON))
+	defer nativeFree(unsafe.Pointer(cName))
+	defer nativeFree(unsafe.Pointer(cRequest))
 
-	var out *C.char
-	err = callStatus(func() C.int32_t {
-		return C.nemo_relay_llm_call_execute(
+	var out *byte
+	err = callStatus(func() int32 {
+		return ffi.LlmCallExecute(
 			cName, cRequest,
-			C.NemoRelayLlmExecFn(C.goLlmExecTrampoline),
+			nativeGoLlmExecTrampoline,
 			id,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
-			o.parent, C.uint32_t(o.attributes),
+			nativeGoFreeTrampoline,
+			o.parent, uint32(o.attributes),
 			o.data, o.metadata,
 			o.modelName,
 			o.codecDecode, o.codecEncode,
@@ -2203,8 +1873,8 @@ func LlmCallExecute(name string, request LLMRequest, fn LLMExecutionFunc, opts .
 	if err != nil {
 		return nil, nativeExecutionError(o.ctx, err)
 	}
-	result := json.RawMessage(C.GoString(out))
-	C.nemo_relay_string_free(out)
+	result := json.RawMessage(nativeGoString(out))
+	ffi.StringFree(out)
 	return result, nil
 }
 
@@ -2272,36 +1942,36 @@ func LlmStreamCallExecute(name string, request LLMRequest, fn LLMStreamExecution
 	defer runtime.KeepAlive(sources)
 	id := registerClosure(weak.Make(sources.factory))
 
-	cName := C.CString(name)
-	cRequest := C.CString(string(requestJSON))
-	defer C.free(unsafe.Pointer(cName))
-	defer C.free(unsafe.Pointer(cRequest))
+	cName := nativeCString(name)
+	cRequest := nativeCString(string(requestJSON))
+	defer nativeFree(unsafe.Pointer(cName))
+	defer nativeFree(unsafe.Pointer(cRequest))
 
 	callbacks := &streamCallbacks{collector: collector, finalizer: finalizer, providerErrors: sources.providerErrors}
 	callbackID := registerStreamCallbacks(callbacks)
 	streamCallbackOwners.Store(callbackID, weak.Make(sources))
-	var cCollector C.NemoRelayCollectorCb
+	var cCollector nativeCallback
 	if collector != nil {
-		cCollector = C.NemoRelayCollectorCb(C.goStreamCollectorTrampoline)
+		cCollector = nativeGoStreamCollectorTrampoline
 	}
-	var cFinalizer C.NemoRelayFinalizerCb
+	var cFinalizer nativeCallback
 	if finalizer != nil {
-		cFinalizer = C.NemoRelayFinalizerCb(C.goStreamFinalizerTrampoline)
+		cFinalizer = nativeGoStreamFinalizerTrampoline
 	}
 
-	var out *C.FfiStream
-	err = callStatus(func() C.int32_t {
-		return C.nemo_relay_llm_stream_call_execute(
+	var out *nativeFfiStream
+	err = callStatus(func() int32 {
+		return ffi.LlmStreamCallExecute(
 			cName, cRequest,
 			nil,
-			C.NemoRelayLlmStreamExecCb(C.goLlmStreamExecTrampoline),
+			nativeGoLlmStreamExecTrampoline,
 			id,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 			cCollector,
 			cFinalizer,
 			callbackID,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
-			o.parent, C.uint32_t(o.attributes),
+			nativeGoFreeTrampoline,
+			o.parent, uint32(o.attributes),
 			o.data, o.metadata,
 			o.modelName,
 			o.codecDecode, o.codecEncode,
@@ -2335,38 +2005,38 @@ func RegisterEventMetadataInjector(name string, priority int32, fn EventMetadata
 		return errEventMetadataInjectorCallbackNil
 	}
 	id := registerClosure(fn)
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_register_event_metadata_injector(
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.RegisterEventMetadataInjector(
 			cName,
-			C.int32_t(priority),
-			C.NemoRelayEventMetadataInjectorFn(C.goEventMetadataInjectorTrampoline),
+			int32(priority),
+			nativeGoEventMetadataInjectorTrampoline,
 			id,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
 
 // DeregisterEventMetadataInjector removes a global event metadata injector.
 func DeregisterEventMetadataInjector(name string) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_deregister_event_metadata_injector(cName) })
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.DeregisterEventMetadataInjector(cName) })
 }
 
 func registerEventSanitizer(name string, priority int32, fn EventSanitizeFunc, kind int) error {
 	id := registerClosure(fn)
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
 		switch kind {
 		case 0:
-			return C.nemo_relay_register_mark_sanitize_guardrail(cName, C.int32_t(priority), C.NemoRelayEventSanitizeFn(C.goEventSanitizeTrampoline), id, C.NemoRelayFreeFn(C.goFreeTrampoline))
+			return ffi.RegisterMarkSanitizeGuardrail(cName, int32(priority), nativeGoEventSanitizeTrampoline, id, nativeGoFreeTrampoline)
 		case 1:
-			return C.nemo_relay_register_scope_sanitize_start_guardrail(cName, C.int32_t(priority), C.NemoRelayEventSanitizeFn(C.goEventSanitizeTrampoline), id, C.NemoRelayFreeFn(C.goFreeTrampoline))
+			return ffi.RegisterScopeSanitizeStartGuardrail(cName, int32(priority), nativeGoEventSanitizeTrampoline, id, nativeGoFreeTrampoline)
 		default:
-			return C.nemo_relay_register_scope_sanitize_end_guardrail(cName, C.int32_t(priority), C.NemoRelayEventSanitizeFn(C.goEventSanitizeTrampoline), id, C.NemoRelayFreeFn(C.goFreeTrampoline))
+			return ffi.RegisterScopeSanitizeEndGuardrail(cName, int32(priority), nativeGoEventSanitizeTrampoline, id, nativeGoFreeTrampoline)
 		}
 	})
 }
@@ -2378,9 +2048,9 @@ func RegisterMarkSanitizeGuardrail(name string, priority int32, fn EventSanitize
 
 // DeregisterMarkSanitizeGuardrail removes a global mark event sanitizer.
 func DeregisterMarkSanitizeGuardrail(name string) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_deregister_mark_sanitize_guardrail(cName) })
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.DeregisterMarkSanitizeGuardrail(cName) })
 }
 
 // RegisterScopeSanitizeStartGuardrail registers a global scope-start event sanitizer.
@@ -2390,9 +2060,9 @@ func RegisterScopeSanitizeStartGuardrail(name string, priority int32, fn EventSa
 
 // DeregisterScopeSanitizeStartGuardrail removes a global scope-start event sanitizer.
 func DeregisterScopeSanitizeStartGuardrail(name string) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_deregister_scope_sanitize_start_guardrail(cName) })
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.DeregisterScopeSanitizeStartGuardrail(cName) })
 }
 
 // RegisterScopeSanitizeEndGuardrail registers a global scope-end event sanitizer.
@@ -2402,9 +2072,9 @@ func RegisterScopeSanitizeEndGuardrail(name string, priority int32, fn EventSani
 
 // DeregisterScopeSanitizeEndGuardrail removes a global scope-end event sanitizer.
 func DeregisterScopeSanitizeEndGuardrail(name string) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_deregister_scope_sanitize_end_guardrail(cName) })
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.DeregisterScopeSanitizeEndGuardrail(cName) })
 }
 
 // RegisterToolSanitizeRequestGuardrail registers a guardrail that sanitizes
@@ -2415,14 +2085,14 @@ func DeregisterScopeSanitizeEndGuardrail(name string) error {
 // registering a duplicate name returns an AlreadyExists error.
 func RegisterToolSanitizeRequestGuardrail(name string, priority int32, fn ToolSanitizeFunc) error {
 	id := registerClosure(fn)
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_register_tool_sanitize_request_guardrail(
-			cName, C.int32_t(priority),
-			C.NemoRelayToolSanitizeFn(C.goToolSanitizeTrampoline),
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.RegisterToolSanitizeRequestGuardrail(
+			cName, int32(priority),
+			nativeGoToolSanitizeTrampoline,
 			id,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
@@ -2431,9 +2101,9 @@ func RegisterToolSanitizeRequestGuardrail(name string, priority int32, fn ToolSa
 // sanitize-request guardrail by name. Returns a NotFound error if no guardrail
 // with the given name is registered.
 func DeregisterToolSanitizeRequestGuardrail(name string) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_deregister_tool_sanitize_request_guardrail(cName) })
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.DeregisterToolSanitizeRequestGuardrail(cName) })
 }
 
 // RegisterToolSanitizeResponseGuardrail registers a guardrail that sanitizes
@@ -2442,14 +2112,14 @@ func DeregisterToolSanitizeRequestGuardrail(name string) error {
 // response. Guardrails are invoked in priority order (lower values run first).
 func RegisterToolSanitizeResponseGuardrail(name string, priority int32, fn ToolSanitizeFunc) error {
 	id := registerClosure(fn)
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_register_tool_sanitize_response_guardrail(
-			cName, C.int32_t(priority),
-			C.NemoRelayToolSanitizeFn(C.goToolSanitizeTrampoline),
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.RegisterToolSanitizeResponseGuardrail(
+			cName, int32(priority),
+			nativeGoToolSanitizeTrampoline,
 			id,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
@@ -2458,9 +2128,9 @@ func RegisterToolSanitizeResponseGuardrail(name string, priority int32, fn ToolS
 // sanitize-response guardrail by name. Returns a NotFound error if no guardrail
 // with the given name is registered.
 func DeregisterToolSanitizeResponseGuardrail(name string) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_deregister_tool_sanitize_response_guardrail(cName) })
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.DeregisterToolSanitizeResponseGuardrail(cName) })
 }
 
 // RegisterToolConditionalExecutionGuardrail registers a guardrail that
@@ -2471,14 +2141,14 @@ func DeregisterToolSanitizeResponseGuardrail(name string) error {
 // short-circuits the chain.
 func RegisterToolConditionalExecutionGuardrail(name string, priority int32, fn ToolConditionalFunc) error {
 	id := registerClosure(fn)
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_register_tool_conditional_execution_guardrail(
-			cName, C.int32_t(priority),
-			C.NemoRelayToolConditionalFn(C.goToolConditionalTrampoline),
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.RegisterToolConditionalExecutionGuardrail(
+			cName, int32(priority),
+			nativeGoToolConditionalTrampoline,
 			id,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
@@ -2487,9 +2157,9 @@ func RegisterToolConditionalExecutionGuardrail(name string, priority int32, fn T
 // tool conditional-execution guardrail by name. Returns a NotFound error if no
 // guardrail with the given name is registered.
 func DeregisterToolConditionalExecutionGuardrail(name string) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_deregister_tool_conditional_execution_guardrail(cName) })
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.DeregisterToolConditionalExecutionGuardrail(cName) })
 }
 
 // RegisterToolRequestIntercept registers an intercept that transforms tool
@@ -2499,14 +2169,14 @@ func DeregisterToolConditionalExecutionGuardrail(name string) error {
 // short-circuiting of the pipeline.
 func RegisterToolRequestIntercept(name string, priority int32, breakChain bool, fn ToolSanitizeFunc) error {
 	id := registerClosure(fn)
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_register_tool_request_intercept(
-			cName, C.int32_t(priority), C._Bool(breakChain),
-			C.NemoRelayToolSanitizeFn(C.goToolSanitizeTrampoline),
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.RegisterToolRequestIntercept(
+			cName, int32(priority), bool(breakChain),
+			nativeGoToolSanitizeTrampoline,
 			id,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
@@ -2514,9 +2184,9 @@ func RegisterToolRequestIntercept(name string, priority int32, breakChain bool, 
 // DeregisterToolRequestIntercept removes a previously registered tool request
 // intercept by name.
 func DeregisterToolRequestIntercept(name string) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_deregister_tool_request_intercept(cName) })
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.DeregisterToolRequestIntercept(cName) })
 }
 
 // RegisterToolExecutionIntercept registers an execution intercept following
@@ -2525,14 +2195,14 @@ func DeregisterToolRequestIntercept(name string) error {
 // implementation; skip calling `next` to short-circuit the chain.
 func RegisterToolExecutionIntercept(name string, priority int32, execFn ToolExecutionInterceptFunc) error {
 	execID := registerClosure(execFn)
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_register_tool_execution_intercept(
-			cName, C.int32_t(priority),
-			C.NemoRelayToolExecInterceptCb(C.goToolExecInterceptTrampoline),
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.RegisterToolExecutionIntercept(
+			cName, int32(priority),
+			nativeGoToolExecInterceptTrampoline,
 			execID,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
@@ -2540,9 +2210,9 @@ func RegisterToolExecutionIntercept(name string, priority int32, execFn ToolExec
 // DeregisterToolExecutionIntercept removes a previously registered tool
 // execution intercept by name, registered through either registration shape.
 func DeregisterToolExecutionIntercept(name string) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_deregister_tool_execution_intercept(cName) })
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.DeregisterToolExecutionIntercept(cName) })
 }
 
 // ---------------------------------------------------------------------------
@@ -2553,14 +2223,14 @@ func DeregisterToolExecutionIntercept(name string) error {
 // sanitizer. Returning omit true removes only the emitted payload.
 func RegisterLlmSanitizeRequestGuardrail(name string, priority int32, fn LLMRequestFunc) error {
 	id := registerClosure(fn)
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_register_llm_sanitize_request_guardrail(
-			cName, C.int32_t(priority),
-			C.NemoRelayLlmSanitizeRequestCb(C.goLlmRequestTrampoline),
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.RegisterLlmSanitizeRequestGuardrail(
+			cName, int32(priority),
+			nativeGoLlmRequestTrampoline,
 			id,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
@@ -2568,23 +2238,23 @@ func RegisterLlmSanitizeRequestGuardrail(name string, priority int32, fn LLMRequ
 // DeregisterLlmSanitizeRequestGuardrail removes a previously registered LLM
 // sanitize-request guardrail by name.
 func DeregisterLlmSanitizeRequestGuardrail(name string) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_deregister_llm_sanitize_request_guardrail(cName) })
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.DeregisterLlmSanitizeRequestGuardrail(cName) })
 }
 
 // RegisterLlmSanitizeResponseGuardrail registers a codec-aware LLM response
 // sanitizer. Returning omit true removes only the emitted payload.
 func RegisterLlmSanitizeResponseGuardrail(name string, priority int32, fn LLMResponseFunc) error {
 	id := registerClosure(fn)
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_register_llm_sanitize_response_guardrail(
-			cName, C.int32_t(priority),
-			C.NemoRelayLlmSanitizeResponseCb(C.goLlmResponseTrampoline),
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.RegisterLlmSanitizeResponseGuardrail(
+			cName, int32(priority),
+			nativeGoLlmResponseTrampoline,
 			id,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
@@ -2592,9 +2262,9 @@ func RegisterLlmSanitizeResponseGuardrail(name string, priority int32, fn LLMRes
 // DeregisterLlmSanitizeResponseGuardrail removes a previously registered LLM
 // sanitize-response guardrail by name.
 func DeregisterLlmSanitizeResponseGuardrail(name string) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_deregister_llm_sanitize_response_guardrail(cName) })
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.DeregisterLlmSanitizeResponseGuardrail(cName) })
 }
 
 // RegisterLlmConditionalExecutionGuardrail registers a guardrail that
@@ -2605,14 +2275,14 @@ func DeregisterLlmSanitizeResponseGuardrail(name string) error {
 // short-circuits the chain.
 func RegisterLlmConditionalExecutionGuardrail(name string, priority int32, fn LLMConditionalFunc) error {
 	id := registerClosure(fn)
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_register_llm_conditional_execution_guardrail(
-			cName, C.int32_t(priority),
-			C.NemoRelayLlmConditionalCb(C.goLlmConditionalTrampoline),
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.RegisterLlmConditionalExecutionGuardrail(
+			cName, int32(priority),
+			nativeGoLlmConditionalTrampoline,
 			id,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
@@ -2620,9 +2290,9 @@ func RegisterLlmConditionalExecutionGuardrail(name string, priority int32, fn LL
 // DeregisterLlmConditionalExecutionGuardrail removes a previously registered
 // LLM conditional-execution guardrail by name.
 func DeregisterLlmConditionalExecutionGuardrail(name string) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_deregister_llm_conditional_execution_guardrail(cName) })
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.DeregisterLlmConditionalExecutionGuardrail(cName) })
 }
 
 // RegisterLlmRequestIntercept registers an intercept that transforms the LLM
@@ -2633,14 +2303,14 @@ func DeregisterLlmConditionalExecutionGuardrail(name string) error {
 // and annotated JSON (nil if no Codec resolved).
 func RegisterLlmRequestIntercept(name string, priority int32, breakChain bool, fn LLMRequestInterceptFunc) error {
 	id := registerClosure(fn)
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_register_llm_request_intercept(
-			cName, C.int32_t(priority), C._Bool(breakChain),
-			C.NemoRelayLlmRequestInterceptCb(C.goLlmRequestInterceptTrampoline),
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.RegisterLlmRequestIntercept(
+			cName, int32(priority), bool(breakChain),
+			nativeGoLlmRequestInterceptTrampoline,
 			id,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
@@ -2648,9 +2318,9 @@ func RegisterLlmRequestIntercept(name string, priority int32, breakChain bool, f
 // DeregisterLlmRequestIntercept removes a previously registered LLM request
 // intercept by name.
 func DeregisterLlmRequestIntercept(name string) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_deregister_llm_request_intercept(cName) })
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.DeregisterLlmRequestIntercept(cName) })
 }
 
 // RegisterLlmExecutionIntercept registers an execution intercept following
@@ -2660,14 +2330,14 @@ func DeregisterLlmRequestIntercept(name string) error {
 // the chain.
 func RegisterLlmExecutionIntercept(name string, priority int32, execFn LLMExecutionInterceptFunc) error {
 	execID := registerClosure(execFn)
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_register_llm_execution_intercept(
-			cName, C.int32_t(priority),
-			C.NemoRelayLlmExecInterceptCb(C.goLlmExecInterceptTrampoline),
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.RegisterLlmExecutionIntercept(
+			cName, int32(priority),
+			nativeGoLlmExecInterceptTrampoline,
 			execID,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
@@ -2675,9 +2345,9 @@ func RegisterLlmExecutionIntercept(name string, priority int32, execFn LLMExecut
 // DeregisterLlmExecutionIntercept removes a previously registered LLM
 // execution intercept by name.
 func DeregisterLlmExecutionIntercept(name string) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_deregister_llm_execution_intercept(cName) })
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.DeregisterLlmExecutionIntercept(cName) })
 }
 
 // RegisterLlmStreamExecutionIntercept registers an execution intercept for
@@ -2691,15 +2361,15 @@ func RegisterLlmStreamExecutionIntercept(name string, priority int32, execFn LLM
 	}
 	streamFn := execFn
 	execID := registerClosure(streamFn)
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_register_llm_stream_execution_intercept(
-			cName, C.int32_t(priority),
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.RegisterLlmStreamExecutionIntercept(
+			cName, int32(priority),
 			nil,
-			C.NemoRelayLlmStreamExecInterceptCb(C.goLlmStreamInterceptTrampoline),
+			nativeGoLlmStreamInterceptTrampoline,
 			execID,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
@@ -2707,9 +2377,9 @@ func RegisterLlmStreamExecutionIntercept(name string, priority int32, execFn LLM
 // DeregisterLlmStreamExecutionIntercept removes a previously registered LLM
 // stream execution intercept by name.
 func DeregisterLlmStreamExecutionIntercept(name string) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_deregister_llm_stream_execution_intercept(cName) })
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.DeregisterLlmStreamExecutionIntercept(cName) })
 }
 
 // ---------------------------------------------------------------------------
@@ -2724,14 +2394,14 @@ func DeregisterLlmStreamExecutionIntercept(name string) error {
 // safe to retain after the callback returns.
 func RegisterSubscriber(name string, fn EventSubscriberFunc) error {
 	id := registerClosure(fn)
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_register_subscriber(
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.RegisterSubscriber(
 			cName,
-			C.NemoRelayEventSubscriberFn(C.goEventSubscriberTrampoline),
+			nativeGoEventSubscriberTrampoline,
 			id,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
@@ -2740,9 +2410,9 @@ func RegisterSubscriber(name string, fn EventSubscriberFunc) error {
 // Already queued snapshots may still run. Returns a NotFound error if no
 // subscriber with the given name is registered.
 func DeregisterSubscriber(name string) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_deregister_subscriber(cName) })
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.DeregisterSubscriber(cName) })
 }
 
 // FlushSubscribers waits for subscriber callbacks queued before this call and
@@ -2752,7 +2422,7 @@ func DeregisterSubscriber(name string) error {
 // A re-entrant call returns without waiting to avoid blocking the dispatcher,
 // so callbacks later in the same dispatch snapshot can still run.
 func FlushSubscribers() error {
-	return callStatus(func() C.int32_t { return C.nemo_relay_flush_subscribers() })
+	return callStatus(func() int32 { return ffi.FlushSubscribers() })
 }
 
 // ---------------------------------------------------------------------------
@@ -2762,7 +2432,7 @@ func FlushSubscribers() error {
 // ScopeStack represents an isolated scope stack for per-request/per-goroutine isolation.
 // Each ScopeStack has its own root scope and is independent of other scope stacks.
 type ScopeStack struct {
-	ptr *C.FfiScopeStack
+	ptr *nativeFfiScopeStack
 }
 
 // ScopeStackEntry identifies one scope in the visible runtime stack.
@@ -2824,20 +2494,20 @@ func (entry *ScopeStackEntry) UnmarshalJSON(payload []byte) error {
 
 // CurrentScopeStackSnapshot reads an explicit binding without creating a stack.
 // A nil snapshot means absence. Call inside ScopeStack.Run when a goroutine
-// needs a stable OS-thread binding across CGo calls.
+// needs a stable OS-thread binding across native calls.
 func CurrentScopeStackSnapshot() (*ScopeStackSnapshot, error) {
-	var output *C.char
-	if err := callStatus(func() C.int32_t {
-		return C.nemo_relay_current_scope_stack_snapshot_json(&output)
+	var output *byte
+	if err := callStatus(func() int32 {
+		return ffi.CurrentScopeStackSnapshotJson(&output)
 	}); err != nil {
 		return nil, err
 	}
 	if output == nil {
 		return nil, nil
 	}
-	defer C.nemo_relay_string_free(output)
+	defer ffi.StringFree(output)
 	var snapshot ScopeStackSnapshot
-	if err := json.Unmarshal([]byte(C.GoString(output)), &snapshot); err != nil {
+	if err := json.Unmarshal([]byte(nativeGoString(output)), &snapshot); err != nil {
 		return nil, fmt.Errorf("invalid scope stack snapshot: %w", err)
 	}
 	return &snapshot, nil
@@ -2866,14 +2536,14 @@ func (context PropagationContext) ToTraceparent() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	cPayload := C.CString(payload)
-	defer C.free(unsafe.Pointer(cPayload))
-	var out *C.char
-	if err := callStatus(func() C.int32_t { return C.nemo_relay_propagation_context_to_traceparent(cPayload, &out) }); err != nil {
+	cPayload := nativeCString(payload)
+	defer nativeFree(unsafe.Pointer(cPayload))
+	var out *byte
+	if err := callStatus(func() int32 { return ffi.PropagationContextToTraceparent(cPayload, &out) }); err != nil {
 		return "", err
 	}
-	defer C.nemo_relay_string_free(out)
-	return C.GoString(out), nil
+	defer ffi.StringFree(out)
+	return nativeGoString(out), nil
 }
 
 // PropagationContextFromJSON deserializes and validates a transport context.
@@ -2890,14 +2560,14 @@ func PropagationContextFromJSON(value string) (PropagationContext, error) {
 }
 
 func normalizePropagationContextJSON(value string) (string, error) {
-	payload := C.CString(value)
-	defer C.free(unsafe.Pointer(payload))
-	var out *C.char
-	if err := callStatus(func() C.int32_t { return C.nemo_relay_propagation_context_normalize_json(payload, &out) }); err != nil {
+	payload := nativeCString(value)
+	defer nativeFree(unsafe.Pointer(payload))
+	var out *byte
+	if err := callStatus(func() int32 { return ffi.PropagationContextNormalizeJson(payload, &out) }); err != nil {
 		return "", err
 	}
-	defer C.nemo_relay_string_free(out)
-	return C.GoString(out), nil
+	defer ffi.StringFree(out)
+	return nativeGoString(out), nil
 }
 
 func validatePropagationContext(context PropagationContext) error {
@@ -2911,49 +2581,49 @@ func validatePropagationContext(context PropagationContext) error {
 
 // CapturePropagationContext captures the current Relay causal parent and root.
 func CapturePropagationContext() (PropagationContext, error) {
-	var out *C.char
-	if err := callStatus(func() C.int32_t { return C.nemo_relay_capture_propagation_context_json(&out) }); err != nil {
+	var out *byte
+	if err := callStatus(func() int32 { return ffi.CapturePropagationContextJson(&out) }); err != nil {
 		return PropagationContext{}, err
 	}
-	defer C.nemo_relay_string_free(out)
-	return PropagationContextFromJSON(C.GoString(out))
+	defer ffi.StringFree(out)
+	return PropagationContextFromJSON(nativeGoString(out))
 }
 
 // CaptureRootlessPropagationContext captures the current causal parent without
 // a propagation root, so a receiver starts a new observability trace.
 func CaptureRootlessPropagationContext() (PropagationContext, error) {
-	var out *C.char
-	if err := callStatus(func() C.int32_t { return C.nemo_relay_capture_rootless_propagation_context_json(&out) }); err != nil {
+	var out *byte
+	if err := callStatus(func() int32 { return ffi.CaptureRootlessPropagationContextJson(&out) }); err != nil {
 		return PropagationContext{}, err
 	}
-	defer C.nemo_relay_string_free(out)
-	return PropagationContextFromJSON(C.GoString(out))
+	defer ffi.StringFree(out)
+	return PropagationContextFromJSON(nativeGoString(out))
 }
 
 // CapturePropagationContextWithRoot captures the current parent with an
 // application-supplied stable session root. Pass nil when no root is known.
 func CapturePropagationContextWithRoot(rootUUID *string) (PropagationContext, error) {
-	var cRoot *C.char
+	var cRoot *byte
 	if rootUUID != nil {
-		cRoot = C.CString(*rootUUID)
-		defer C.free(unsafe.Pointer(cRoot))
+		cRoot = nativeCString(*rootUUID)
+		defer nativeFree(unsafe.Pointer(cRoot))
 	}
-	var out *C.char
-	if err := callStatus(func() C.int32_t { return C.nemo_relay_capture_propagation_context_with_root_json(cRoot, &out) }); err != nil {
+	var out *byte
+	if err := callStatus(func() int32 { return ffi.CapturePropagationContextWithRootJson(cRoot, &out) }); err != nil {
 		return PropagationContext{}, err
 	}
-	defer C.nemo_relay_string_free(out)
-	return PropagationContextFromJSON(C.GoString(out))
+	defer ffi.StringFree(out)
+	return PropagationContextFromJSON(nativeGoString(out))
 }
 
 // CaptureTraceparent captures the current Relay context as a W3C traceparent value.
 func CaptureTraceparent() (string, error) {
-	var out *C.char
-	if err := callStatus(func() C.int32_t { return C.nemo_relay_capture_traceparent(&out) }); err != nil {
+	var out *byte
+	if err := callStatus(func() int32 { return ffi.CaptureTraceparent(&out) }); err != nil {
 		return "", err
 	}
-	defer C.nemo_relay_string_free(out)
-	return C.GoString(out), nil
+	defer ffi.StringFree(out)
+	return nativeGoString(out), nil
 }
 
 // NewScopeStack creates a new isolated scope stack.
@@ -2969,10 +2639,10 @@ func NewScopeStackFromPropagation(context PropagationContext) (*ScopeStack, erro
 	if err != nil {
 		return nil, err
 	}
-	cPayload := C.CString(string(payload))
-	defer C.free(unsafe.Pointer(cPayload))
-	var ptr *C.FfiScopeStack
-	return checkedValue(callStatus(func() C.int32_t { return C.nemo_relay_scope_stack_create(cPayload, &ptr) }), &ScopeStack{ptr: ptr})
+	cPayload := nativeCString(string(payload))
+	defer nativeFree(unsafe.Pointer(cPayload))
+	var ptr *nativeFfiScopeStack
+	return checkedValue(callStatus(func() int32 { return ffi.ScopeStackCreate(cPayload, &ptr) }), &ScopeStack{ptr: ptr})
 }
 
 // ForkScopeStack creates a separate child stack under the current parent.
@@ -2989,7 +2659,7 @@ func ForkScopeStack() (*ScopeStack, error) {
 // Close frees the scope stack. After calling Close, the ScopeStack must not be used.
 func (s *ScopeStack) Close() {
 	if s.ptr != nil {
-		C.nemo_relay_scope_stack_free(s.ptr)
+		ffi.ScopeStackFree(s.ptr)
 		s.ptr = nil
 	}
 }
@@ -3001,19 +2671,19 @@ func (s *ScopeStack) Close() {
 // This is the canonical way to propagate a scope stack to a worker goroutine.
 func (s *ScopeStack) Run(fn func()) {
 	runtime.LockOSThread()
-	var binding *C.FfiThreadScopeStackBinding
-	if err := callStatus(func() C.int32_t { return C.nemo_relay_scope_stack_capture_thread(&binding) }); err != nil {
+	var binding *nativeFfiThreadScopeStackBinding
+	if err := callStatus(func() int32 { return ffi.ScopeStackCaptureThread(&binding) }); err != nil {
 		runtime.UnlockOSThread()
 		panic(err)
 	}
 	defer func() {
-		if err := callStatus(func() C.int32_t { return C.nemo_relay_scope_stack_restore_thread(binding) }); err != nil {
+		if err := callStatus(func() int32 { return ffi.ScopeStackRestoreThread(binding) }); err != nil {
 			runtime.UnlockOSThread()
 			panic(err)
 		}
 		runtime.UnlockOSThread()
 	}()
-	if err := callStatus(func() C.int32_t { return C.nemo_relay_scope_stack_set_thread(s.ptr) }); err != nil {
+	if err := callStatus(func() int32 { return ffi.ScopeStackSetThread(s.ptr) }); err != nil {
 		panic(err)
 	}
 	fn()
@@ -3026,7 +2696,7 @@ func (s *ScopeStack) Run(fn func()) {
 // This function must be called from a goroutine locked to an OS thread
 // (e.g. inside ScopeStack.Run) for the result to be meaningful.
 func ScopeStackActive() bool {
-	return bool(C.nemo_relay_scope_stack_active())
+	return bool(ffi.ScopeStackActive())
 }
 
 // ---------------------------------------------------------------------------
@@ -3046,37 +2716,37 @@ func NewAtifExporter(sessionID, agentName, agentVersion, modelName string, opts 
 
 // Register registers the exporter as an event subscriber with the given name.
 func (e *AtifExporter) Register(name string) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_atif_exporter_register(e.ptr, cName) })
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.AtifExporterRegister(e.ptr, cName) })
 }
 
 // Deregister removes the exporter subscriber by name.
 func (e *AtifExporter) Deregister(name string) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_atif_exporter_deregister(cName) })
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.AtifExporterDeregister(cName) })
 }
 
 // ExportJSON exports collected events as an ATIF trajectory JSON string.
 func (e *AtifExporter) ExportJSON() (json.RawMessage, error) {
-	var cOut *C.char
-	if err := callStatus(func() C.int32_t { return C.nemo_relay_atif_exporter_export(e.ptr, &cOut) }); err != nil {
+	var cOut *byte
+	if err := callStatus(func() int32 { return ffi.AtifExporterExport(e.ptr, &cOut) }); err != nil {
 		return nil, err
 	}
-	defer C.nemo_relay_string_free(cOut)
-	return json.RawMessage(C.GoString(cOut)), nil
+	defer ffi.StringFree(cOut)
+	return json.RawMessage(nativeGoString(cOut)), nil
 }
 
 // Clear removes all collected events.
 func (e *AtifExporter) Clear() {
-	C.nemo_relay_atif_exporter_clear(e.ptr)
+	ffi.AtifExporterClear(e.ptr)
 }
 
 // Close frees the exporter handle.
 func (e *AtifExporter) Close() {
 	if e.ptr != nil {
-		C.nemo_relay_atif_exporter_free(e.ptr)
+		ffi.AtifExporterFree(e.ptr)
 		e.ptr = nil
 	}
 }
@@ -3225,30 +2895,30 @@ func NewAtofExporter(config AtofExporterConfig) (*AtofExporter, error) {
 
 // Path returns the JSONL output path, or nil for a stream-backed exporter.
 func (e *AtofExporter) Path() (*string, error) {
-	var cOut *C.char
-	if err := callStatus(func() C.int32_t { return C.nemo_relay_atof_exporter_path(e.ptr, &cOut) }); err != nil {
+	var cOut *byte
+	if err := callStatus(func() int32 { return ffi.AtofExporterPath(e.ptr, &cOut) }); err != nil {
 		return nil, err
 	}
 	if cOut == nil {
 		return nil, nil
 	}
-	defer C.nemo_relay_string_free(cOut)
-	path := C.GoString(cOut)
+	defer ffi.StringFree(cOut)
+	path := nativeGoString(cOut)
 	return &path, nil
 }
 
 // Register registers the exporter as a global event subscriber.
 func (e *AtofExporter) Register(name string) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_atof_exporter_register(e.ptr, cName) })
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.AtofExporterRegister(e.ptr, cName) })
 }
 
 // Deregister removes the exporter subscriber by name.
 func (e *AtofExporter) Deregister(name string) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_atof_exporter_deregister(cName) })
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.AtofExporterDeregister(cName) })
 }
 
 // ForceFlush, outside a native subscriber callback, waits for queued subscriber delivery and then
@@ -3256,7 +2926,7 @@ func (e *AtofExporter) Deregister(name string) error {
 // A re-entrant call does not establish the delivery barrier. A stream timeout is logged and does
 // not by itself return an error.
 func (e *AtofExporter) ForceFlush() error {
-	return callStatus(func() C.int32_t { return C.nemo_relay_atof_exporter_force_flush(e.ptr) })
+	return callStatus(func() int32 { return ffi.AtofExporterForceFlush(e.ptr) })
 }
 
 // Shutdown, outside a native subscriber callback, waits for queued subscriber delivery and then
@@ -3264,13 +2934,13 @@ func (e *AtofExporter) ForceFlush() error {
 // timeout. A re-entrant call does not establish the delivery barrier. A stream timeout is logged
 // and does not by itself return an error.
 func (e *AtofExporter) Shutdown() error {
-	return callStatus(func() C.int32_t { return C.nemo_relay_atof_exporter_shutdown(e.ptr) })
+	return callStatus(func() int32 { return ffi.AtofExporterShutdown(e.ptr) })
 }
 
 // RuntimeDiagnostics returns delivery diagnostics recorded by a stream sink.
 func (e *AtofExporter) RuntimeDiagnostics() ([]ExporterRuntimeDiagnostic, error) {
-	var out *C.char
-	if err := callStatus(func() C.int32_t { return C.nemo_relay_atof_exporter_runtime_diagnostics_json(e.ptr, &out) }); err != nil {
+	var out *byte
+	if err := callStatus(func() int32 { return ffi.AtofExporterRuntimeDiagnosticsJson(e.ptr, &out) }); err != nil {
 		return nil, err
 	}
 	return decodeExporterRuntimeDiagnostics(out)
@@ -3279,7 +2949,7 @@ func (e *AtofExporter) RuntimeDiagnostics() ([]ExporterRuntimeDiagnostic, error)
 // Close frees the exporter handle.
 func (e *AtofExporter) Close() {
 	if e.ptr != nil {
-		C.nemo_relay_atof_exporter_free(e.ptr)
+		ffi.AtofExporterFree(e.ptr)
 		e.ptr = nil
 	}
 }
@@ -3378,10 +3048,10 @@ const (
 	completedSpanContextTTLField         = "completed span context TTL"
 )
 
-func decodeExporterRuntimeDiagnostics(out *C.char) ([]ExporterRuntimeDiagnostic, error) {
-	defer C.nemo_relay_string_free(out)
+func decodeExporterRuntimeDiagnostics(out *byte) ([]ExporterRuntimeDiagnostic, error) {
+	defer ffi.StringFree(out)
 	var diagnostics []ExporterRuntimeDiagnostic
-	if err := jsonUnmarshal([]byte(C.GoString(out)), &diagnostics); err != nil {
+	if err := jsonUnmarshal([]byte(nativeGoString(out)), &diagnostics); err != nil {
 		return nil, err
 	}
 	return diagnostics, nil
@@ -3443,11 +3113,11 @@ func normalizeOpenTelemetryConfig(config OpenTelemetryConfig) (OpenTelemetryConf
 	return config, nil
 }
 
-func optionalCString(value string) *C.char {
+func optionalCString(value string) *byte {
 	if value == "" {
 		return nil
 	}
-	return C.CString(value)
+	return nativeCString(value)
 }
 
 // NewOpenTelemetrySubscriber creates a new OpenTelemetry subscriber from config.
@@ -3457,81 +3127,81 @@ func NewOpenTelemetrySubscriber(config OpenTelemetryConfig) (*OpenTelemetrySubsc
 		return nil, err
 	}
 
-	cTransport := C.CString(string(config.Transport))
-	defer C.free(unsafe.Pointer(cTransport))
-	cType := C.CString(string(config.Type))
-	defer C.free(unsafe.Pointer(cType))
+	cTransport := nativeCString(string(config.Transport))
+	defer nativeFree(unsafe.Pointer(cTransport))
+	cType := nativeCString(string(config.Type))
+	defer nativeFree(unsafe.Pointer(cType))
 
-	cEndpoint := C.CString(config.Endpoint)
-	defer C.free(unsafe.Pointer(cEndpoint))
+	cEndpoint := nativeCString(config.Endpoint)
+	defer nativeFree(unsafe.Pointer(cEndpoint))
 
 	headersJSON, err := jsonMarshal(config.Headers)
 	if err != nil {
 		return nil, err
 	}
-	cHeadersJSON := C.CString(string(headersJSON))
-	defer C.free(unsafe.Pointer(cHeadersJSON))
+	cHeadersJSON := nativeCString(string(headersJSON))
+	defer nativeFree(unsafe.Pointer(cHeadersJSON))
 	headerEnvJSON, err := jsonMarshal(config.HeaderEnv)
 	if err != nil {
 		return nil, err
 	}
-	cHeaderEnvJSON := C.CString(string(headerEnvJSON))
-	defer C.free(unsafe.Pointer(cHeaderEnvJSON))
+	cHeaderEnvJSON := nativeCString(string(headerEnvJSON))
+	defer nativeFree(unsafe.Pointer(cHeaderEnvJSON))
 
 	resourceAttrsJSON, err := jsonMarshal(config.ResourceAttributes)
 	if err != nil {
 		return nil, err
 	}
-	cResourceAttrsJSON := C.CString(string(resourceAttrsJSON))
-	defer C.free(unsafe.Pointer(cResourceAttrsJSON))
+	cResourceAttrsJSON := nativeCString(string(resourceAttrsJSON))
+	defer nativeFree(unsafe.Pointer(cResourceAttrsJSON))
 
-	cServiceName := C.CString(config.ServiceName)
-	defer C.free(unsafe.Pointer(cServiceName))
+	cServiceName := nativeCString(config.ServiceName)
+	defer nativeFree(unsafe.Pointer(cServiceName))
 
 	cServiceNamespace := optionalCString(config.ServiceNamespace)
-	defer C.free(unsafe.Pointer(cServiceNamespace))
+	defer nativeFree(unsafe.Pointer(cServiceNamespace))
 
 	cServiceVersion := optionalCString(config.ServiceVersion)
-	defer C.free(unsafe.Pointer(cServiceVersion))
+	defer nativeFree(unsafe.Pointer(cServiceVersion))
 
-	cInstrumentationScope := C.CString(config.InstrumentationScope)
-	defer C.free(unsafe.Pointer(cInstrumentationScope))
-	cMarkProjection := C.CString(string(config.MarkProjection))
-	defer C.free(unsafe.Pointer(cMarkProjection))
+	cInstrumentationScope := nativeCString(config.InstrumentationScope)
+	defer nativeFree(unsafe.Pointer(cInstrumentationScope))
+	cMarkProjection := nativeCString(string(config.MarkProjection))
+	defer nativeFree(unsafe.Pointer(cMarkProjection))
 	markExcludeNamesJSON, err := jsonMarshal(config.MarkExcludeNames)
 	if err != nil {
 		return nil, err
 	}
-	cMarkExcludeNamesJSON := C.CString(string(markExcludeNamesJSON))
-	defer C.free(unsafe.Pointer(cMarkExcludeNamesJSON))
+	cMarkExcludeNamesJSON := nativeCString(string(markExcludeNamesJSON))
+	defer nativeFree(unsafe.Pointer(cMarkExcludeNamesJSON))
 	attributeMappingsJSON, err := jsonMarshal(config.AttributeMappings)
 	if err != nil {
 		return nil, err
 	}
-	cAttributeMappingsJSON := C.CString(string(attributeMappingsJSON))
-	defer C.free(unsafe.Pointer(cAttributeMappingsJSON))
+	cAttributeMappingsJSON := nativeCString(string(attributeMappingsJSON))
+	defer nativeFree(unsafe.Pointer(cAttributeMappingsJSON))
 	promoteMetadataPrefixesJSON, err := jsonMarshal(config.PromoteMetadataPrefixes)
 	if err != nil {
 		return nil, err
 	}
-	cPromoteMetadataPrefixesJSON := C.CString(string(promoteMetadataPrefixesJSON))
-	defer C.free(unsafe.Pointer(cPromoteMetadataPrefixesJSON))
+	cPromoteMetadataPrefixesJSON := nativeCString(string(promoteMetadataPrefixesJSON))
+	defer nativeFree(unsafe.Pointer(cPromoteMetadataPrefixesJSON))
 	promoteResourceMetadataPrefixesJSON, err := jsonMarshal(config.PromoteResourceMetadataPrefixes)
 	if err != nil {
 		return nil, err
 	}
-	cPromoteResourceMetadataPrefixesJSON := C.CString(string(promoteResourceMetadataPrefixesJSON))
-	defer C.free(unsafe.Pointer(cPromoteResourceMetadataPrefixesJSON))
+	cPromoteResourceMetadataPrefixesJSON := nativeCString(string(promoteResourceMetadataPrefixesJSON))
+	defer nativeFree(unsafe.Pointer(cPromoteResourceMetadataPrefixesJSON))
 
 	tlsJSON, err := jsonMarshal(config.TLS)
 	if err != nil {
 		return nil, err
 	}
-	cTLSJSON := C.CString(string(tlsJSON))
-	defer C.free(unsafe.Pointer(cTLSJSON))
+	cTLSJSON := nativeCString(string(tlsJSON))
+	defer nativeFree(unsafe.Pointer(cTLSJSON))
 	var ptr unsafe.Pointer
-	if err := callStatus(func() C.int32_t {
-		return C.nemo_relay_otel_subscriber_create(
+	if err := callStatus(func() int32 {
+		return ffi.OtelSubscriberCreate(
 			cType,
 			cTransport,
 			cEndpoint,
@@ -3542,13 +3212,13 @@ func NewOpenTelemetrySubscriber(config OpenTelemetryConfig) (*OpenTelemetrySubsc
 			cServiceNamespace,
 			cServiceVersion,
 			cInstrumentationScope,
-			C.uint64_t(config.Timeout/time.Millisecond),
+			uint64(config.Timeout/time.Millisecond),
 			cMarkProjection,
 			cMarkExcludeNamesJSON,
 			cAttributeMappingsJSON,
 			cPromoteMetadataPrefixesJSON,
 			cPromoteResourceMetadataPrefixesJSON,
-			C.uint64_t(*config.CompletedSpanContextTTL/time.Millisecond),
+			uint64(*config.CompletedSpanContextTTL/time.Millisecond),
 			cTLSJSON,
 			nil,
 			nil,
@@ -3645,63 +3315,63 @@ func NewOpenTelemetryFileSinkSubscriber(config OpenTelemetryFileSinkConfig) (*Op
 		return nil, err
 	}
 
-	cType := C.CString(string(config.Type))
-	defer C.free(unsafe.Pointer(cType))
-	cOutputDirectory := C.CString(config.OutputDirectory)
-	defer C.free(unsafe.Pointer(cOutputDirectory))
+	cType := nativeCString(string(config.Type))
+	defer nativeFree(unsafe.Pointer(cType))
+	cOutputDirectory := nativeCString(config.OutputDirectory)
+	defer nativeFree(unsafe.Pointer(cOutputDirectory))
 	cFilename := optionalCString(config.Filename)
-	defer C.free(unsafe.Pointer(cFilename))
+	defer nativeFree(unsafe.Pointer(cFilename))
 	cFormat := optionalCString(string(config.Format))
-	defer C.free(unsafe.Pointer(cFormat))
+	defer nativeFree(unsafe.Pointer(cFormat))
 	cMode := optionalCString(string(config.Mode))
-	defer C.free(unsafe.Pointer(cMode))
+	defer nativeFree(unsafe.Pointer(cMode))
 
 	resourceAttrsJSON, err := jsonMarshal(config.ResourceAttributes)
 	if err != nil {
 		return nil, err
 	}
-	cResourceAttrsJSON := C.CString(string(resourceAttrsJSON))
-	defer C.free(unsafe.Pointer(cResourceAttrsJSON))
+	cResourceAttrsJSON := nativeCString(string(resourceAttrsJSON))
+	defer nativeFree(unsafe.Pointer(cResourceAttrsJSON))
 
 	cServiceName := optionalCString(config.ServiceName)
-	defer C.free(unsafe.Pointer(cServiceName))
+	defer nativeFree(unsafe.Pointer(cServiceName))
 	cServiceNamespace := optionalCString(config.ServiceNamespace)
-	defer C.free(unsafe.Pointer(cServiceNamespace))
+	defer nativeFree(unsafe.Pointer(cServiceNamespace))
 	cServiceVersion := optionalCString(config.ServiceVersion)
-	defer C.free(unsafe.Pointer(cServiceVersion))
-	cInstrumentationScope := C.CString(config.InstrumentationScope)
-	defer C.free(unsafe.Pointer(cInstrumentationScope))
+	defer nativeFree(unsafe.Pointer(cServiceVersion))
+	cInstrumentationScope := nativeCString(config.InstrumentationScope)
+	defer nativeFree(unsafe.Pointer(cInstrumentationScope))
 
-	cMarkProjection := C.CString(string(config.MarkProjection))
-	defer C.free(unsafe.Pointer(cMarkProjection))
+	cMarkProjection := nativeCString(string(config.MarkProjection))
+	defer nativeFree(unsafe.Pointer(cMarkProjection))
 	markExcludeNamesJSON, err := jsonMarshal(config.MarkExcludeNames)
 	if err != nil {
 		return nil, err
 	}
-	cMarkExcludeNamesJSON := C.CString(string(markExcludeNamesJSON))
-	defer C.free(unsafe.Pointer(cMarkExcludeNamesJSON))
+	cMarkExcludeNamesJSON := nativeCString(string(markExcludeNamesJSON))
+	defer nativeFree(unsafe.Pointer(cMarkExcludeNamesJSON))
 	attributeMappingsJSON, err := jsonMarshal(config.AttributeMappings)
 	if err != nil {
 		return nil, err
 	}
-	cAttributeMappingsJSON := C.CString(string(attributeMappingsJSON))
-	defer C.free(unsafe.Pointer(cAttributeMappingsJSON))
+	cAttributeMappingsJSON := nativeCString(string(attributeMappingsJSON))
+	defer nativeFree(unsafe.Pointer(cAttributeMappingsJSON))
 	promoteMetadataPrefixesJSON, err := jsonMarshal(config.PromoteMetadataPrefixes)
 	if err != nil {
 		return nil, err
 	}
-	cPromoteMetadataPrefixesJSON := C.CString(string(promoteMetadataPrefixesJSON))
-	defer C.free(unsafe.Pointer(cPromoteMetadataPrefixesJSON))
+	cPromoteMetadataPrefixesJSON := nativeCString(string(promoteMetadataPrefixesJSON))
+	defer nativeFree(unsafe.Pointer(cPromoteMetadataPrefixesJSON))
 	promoteResourceMetadataPrefixesJSON, err := jsonMarshal(config.PromoteResourceMetadataPrefixes)
 	if err != nil {
 		return nil, err
 	}
-	cPromoteResourceMetadataPrefixesJSON := C.CString(string(promoteResourceMetadataPrefixesJSON))
-	defer C.free(unsafe.Pointer(cPromoteResourceMetadataPrefixesJSON))
+	cPromoteResourceMetadataPrefixesJSON := nativeCString(string(promoteResourceMetadataPrefixesJSON))
+	defer nativeFree(unsafe.Pointer(cPromoteResourceMetadataPrefixesJSON))
 
 	var ptr unsafe.Pointer
-	if err := callStatus(func() C.int32_t {
-		return C.nemo_relay_otel_subscriber_create(
+	if err := callStatus(func() int32 {
+		return ffi.OtelSubscriberCreate(
 			cType,
 			nil,
 			nil,
@@ -3718,7 +3388,7 @@ func NewOpenTelemetryFileSinkSubscriber(config OpenTelemetryFileSinkConfig) (*Op
 			cAttributeMappingsJSON,
 			cPromoteMetadataPrefixesJSON,
 			cPromoteResourceMetadataPrefixesJSON,
-			C.uint64_t(*config.CompletedSpanContextTTL/time.Millisecond),
+			uint64(*config.CompletedSpanContextTTL/time.Millisecond),
 			nil,
 			cOutputDirectory,
 			cFilename,
@@ -3734,28 +3404,28 @@ func NewOpenTelemetryFileSinkSubscriber(config OpenTelemetryFileSinkConfig) (*Op
 
 // Register registers the subscriber globally with the given name.
 func (s *OpenTelemetrySubscriber) Register(name string) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_otel_subscriber_register(s.ptr, cName) })
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.OtelSubscriberRegister(s.ptr, cName) })
 }
 
 // Deregister removes the subscriber by name.
 func (s *OpenTelemetrySubscriber) Deregister(name string) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_otel_subscriber_deregister(cName) })
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.OtelSubscriberDeregister(cName) })
 }
 
 // ForceFlush flushes finished spans through the underlying exporter. A successful flush updates
 // RuntimeDiagnostics with queue drops observed so far.
 func (s *OpenTelemetrySubscriber) ForceFlush() error {
-	return callStatus(func() C.int32_t { return C.nemo_relay_otel_subscriber_force_flush(s.ptr) })
+	return callStatus(func() int32 { return ffi.OtelSubscriberForceFlush(s.ptr) })
 }
 
 // RuntimeDiagnostics returns a bounded snapshot of exporter and event-processing failures.
 func (s *OpenTelemetrySubscriber) RuntimeDiagnostics() ([]ExporterRuntimeDiagnostic, error) {
-	var out *C.char
-	if err := callStatus(func() C.int32_t { return C.nemo_relay_otel_subscriber_runtime_diagnostics_json(s.ptr, &out) }); err != nil {
+	var out *byte
+	if err := callStatus(func() int32 { return ffi.OtelSubscriberRuntimeDiagnosticsJson(s.ptr, &out) }); err != nil {
 		return nil, err
 	}
 	return decodeExporterRuntimeDiagnostics(out)
@@ -3763,13 +3433,13 @@ func (s *OpenTelemetrySubscriber) RuntimeDiagnostics() ([]ExporterRuntimeDiagnos
 
 // Shutdown shuts down the underlying tracer provider.
 func (s *OpenTelemetrySubscriber) Shutdown() error {
-	return callStatus(func() C.int32_t { return C.nemo_relay_otel_subscriber_shutdown(s.ptr) })
+	return callStatus(func() int32 { return ffi.OtelSubscriberShutdown(s.ptr) })
 }
 
 // Close frees the subscriber handle.
 func (s *OpenTelemetrySubscriber) Close() {
 	if s.ptr != nil {
-		C.nemo_relay_otel_subscriber_free(s.ptr)
+		ffi.OtelSubscriberFree(s.ptr)
 		s.ptr = nil
 	}
 }
@@ -3874,15 +3544,15 @@ type OpenTelemetryMetricSubscriber struct {
 }
 
 type openTelemetrySignalCStrings struct {
-	transport            *C.char
-	endpoint             *C.char
-	headers              *C.char
-	headerEnv            *C.char
-	resourceAttributes   *C.char
-	serviceName          *C.char
-	serviceNamespace     *C.char
-	serviceVersion       *C.char
-	instrumentationScope *C.char
+	transport            *byte
+	endpoint             *byte
+	headers              *byte
+	headerEnv            *byte
+	resourceAttributes   *byte
+	serviceName          *byte
+	serviceNamespace     *byte
+	serviceVersion       *byte
+	instrumentationScope *byte
 }
 
 type openTelemetrySignalConfig struct {
@@ -3911,28 +3581,28 @@ func newOpenTelemetrySignalCStrings(config openTelemetrySignalConfig) (openTelem
 		return openTelemetrySignalCStrings{}, err
 	}
 	return openTelemetrySignalCStrings{
-		transport:            C.CString(string(config.transport)),
-		endpoint:             C.CString(config.endpoint),
-		headers:              C.CString(string(encodedHeaders)),
-		headerEnv:            C.CString(string(encodedHeaderEnv)),
-		resourceAttributes:   C.CString(string(encodedResources)),
-		serviceName:          C.CString(config.serviceName),
+		transport:            nativeCString(string(config.transport)),
+		endpoint:             nativeCString(config.endpoint),
+		headers:              nativeCString(string(encodedHeaders)),
+		headerEnv:            nativeCString(string(encodedHeaderEnv)),
+		resourceAttributes:   nativeCString(string(encodedResources)),
+		serviceName:          nativeCString(config.serviceName),
 		serviceNamespace:     optionalCString(config.serviceNamespace),
 		serviceVersion:       optionalCString(config.serviceVersion),
-		instrumentationScope: C.CString(config.instrumentationScope),
+		instrumentationScope: nativeCString(config.instrumentationScope),
 	}, nil
 }
 
 func (values *openTelemetrySignalCStrings) free() {
-	C.free(unsafe.Pointer(values.transport))
-	C.free(unsafe.Pointer(values.endpoint))
-	C.free(unsafe.Pointer(values.headers))
-	C.free(unsafe.Pointer(values.headerEnv))
-	C.free(unsafe.Pointer(values.resourceAttributes))
-	C.free(unsafe.Pointer(values.serviceName))
-	C.free(unsafe.Pointer(values.serviceNamespace))
-	C.free(unsafe.Pointer(values.serviceVersion))
-	C.free(unsafe.Pointer(values.instrumentationScope))
+	nativeFree(unsafe.Pointer(values.transport))
+	nativeFree(unsafe.Pointer(values.endpoint))
+	nativeFree(unsafe.Pointer(values.headers))
+	nativeFree(unsafe.Pointer(values.headerEnv))
+	nativeFree(unsafe.Pointer(values.resourceAttributes))
+	nativeFree(unsafe.Pointer(values.serviceName))
+	nativeFree(unsafe.Pointer(values.serviceNamespace))
+	nativeFree(unsafe.Pointer(values.serviceVersion))
+	nativeFree(unsafe.Pointer(values.instrumentationScope))
 }
 
 func requireWholeMillisecondDuration(field string, value time.Duration) error {
@@ -4011,17 +3681,17 @@ func NewOpenTelemetryLogSubscriber(config OpenTelemetryLogConfig) (*OpenTelemetr
 		return nil, err
 	}
 	defer common.free()
-	cSeverity := C.CString(string(config.MinimumSeverity))
-	defer C.free(unsafe.Pointer(cSeverity))
+	cSeverity := nativeCString(string(config.MinimumSeverity))
+	defer nativeFree(unsafe.Pointer(cSeverity))
 	tlsJSON, err := jsonMarshal(config.TLS)
 	if err != nil {
 		return nil, err
 	}
-	cTLSJSON := C.CString(string(tlsJSON))
-	defer C.free(unsafe.Pointer(cTLSJSON))
+	cTLSJSON := nativeCString(string(tlsJSON))
+	defer nativeFree(unsafe.Pointer(cTLSJSON))
 	var ptr unsafe.Pointer
-	if err := callStatus(func() C.int32_t {
-		return C.nemo_relay_otel_log_subscriber_create(
+	if err := callStatus(func() int32 {
+		return ffi.OtelLogSubscriberCreate(
 			common.transport,
 			common.endpoint,
 			common.headers,
@@ -4031,12 +3701,12 @@ func NewOpenTelemetryLogSubscriber(config OpenTelemetryLogConfig) (*OpenTelemetr
 			common.serviceNamespace,
 			common.serviceVersion,
 			common.instrumentationScope,
-			C.uint64_t(config.Timeout/time.Millisecond),
+			uint64(config.Timeout/time.Millisecond),
 			cSeverity,
-			C.uint64_t(config.MaxQueueSize),
-			C.uint64_t(config.MaxExportBatchSize),
-			C.uint64_t(config.ScheduledDelay/time.Millisecond),
-			C.uint64_t(config.CompletedSpanContextTTL/time.Millisecond),
+			uint64(config.MaxQueueSize),
+			uint64(config.MaxExportBatchSize),
+			uint64(config.ScheduledDelay/time.Millisecond),
+			uint64(config.CompletedSpanContextTTL/time.Millisecond),
 			cTLSJSON,
 			&ptr,
 		)
@@ -4048,28 +3718,28 @@ func NewOpenTelemetryLogSubscriber(config OpenTelemetryLogConfig) (*OpenTelemetr
 
 // Register registers the log subscriber globally with the given name.
 func (s *OpenTelemetryLogSubscriber) Register(name string) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_otel_log_subscriber_register(s.ptr, cName) })
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.OtelLogSubscriberRegister(s.ptr, cName) })
 }
 
 // Deregister removes the log subscriber by name.
 func (s *OpenTelemetryLogSubscriber) Deregister(name string) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_otel_log_subscriber_deregister(cName) })
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.OtelLogSubscriberDeregister(cName) })
 }
 
 // ForceFlush drains Relay delivery and queued log batches. A successful flush updates
 // RuntimeDiagnostics with queue drops observed so far.
 func (s *OpenTelemetryLogSubscriber) ForceFlush() error {
-	return callStatus(func() C.int32_t { return C.nemo_relay_otel_log_subscriber_force_flush(s.ptr) })
+	return callStatus(func() int32 { return ffi.OtelLogSubscriberForceFlush(s.ptr) })
 }
 
 // RuntimeDiagnostics returns a bounded snapshot of exporter and event-processing failures.
 func (s *OpenTelemetryLogSubscriber) RuntimeDiagnostics() ([]ExporterRuntimeDiagnostic, error) {
-	var out *C.char
-	if err := callStatus(func() C.int32_t { return C.nemo_relay_otel_log_subscriber_runtime_diagnostics_json(s.ptr, &out) }); err != nil {
+	var out *byte
+	if err := callStatus(func() int32 { return ffi.OtelLogSubscriberRuntimeDiagnosticsJson(s.ptr, &out) }); err != nil {
 		return nil, err
 	}
 	return decodeExporterRuntimeDiagnostics(out)
@@ -4077,13 +3747,13 @@ func (s *OpenTelemetryLogSubscriber) RuntimeDiagnostics() ([]ExporterRuntimeDiag
 
 // Shutdown drains and shuts down the logger provider.
 func (s *OpenTelemetryLogSubscriber) Shutdown() error {
-	return callStatus(func() C.int32_t { return C.nemo_relay_otel_log_subscriber_shutdown(s.ptr) })
+	return callStatus(func() int32 { return ffi.OtelLogSubscriberShutdown(s.ptr) })
 }
 
 // Close frees the log subscriber handle.
 func (s *OpenTelemetryLogSubscriber) Close() {
 	if s.ptr != nil {
-		C.nemo_relay_otel_log_subscriber_free(s.ptr)
+		ffi.OtelLogSubscriberFree(s.ptr)
 		s.ptr = nil
 	}
 }
@@ -4151,17 +3821,17 @@ func NewOpenTelemetryMetricSubscriber(config OpenTelemetryMetricConfig) (*OpenTe
 		return nil, err
 	}
 	defer common.free()
-	cTemporality := C.CString(string(config.Temporality))
-	defer C.free(unsafe.Pointer(cTemporality))
+	cTemporality := nativeCString(string(config.Temporality))
+	defer nativeFree(unsafe.Pointer(cTemporality))
 	tlsJSON, err := jsonMarshal(config.TLS)
 	if err != nil {
 		return nil, err
 	}
-	cTLSJSON := C.CString(string(tlsJSON))
-	defer C.free(unsafe.Pointer(cTLSJSON))
+	cTLSJSON := nativeCString(string(tlsJSON))
+	defer nativeFree(unsafe.Pointer(cTLSJSON))
 	var ptr unsafe.Pointer
-	if err := callStatus(func() C.int32_t {
-		return C.nemo_relay_otel_metric_subscriber_create(
+	if err := callStatus(func() int32 {
+		return ffi.OtelMetricSubscriberCreate(
 			common.transport,
 			common.endpoint,
 			common.headers,
@@ -4171,11 +3841,11 @@ func NewOpenTelemetryMetricSubscriber(config OpenTelemetryMetricConfig) (*OpenTe
 			common.serviceNamespace,
 			common.serviceVersion,
 			common.instrumentationScope,
-			C.uint64_t(config.Timeout/time.Millisecond),
-			C.uint64_t(config.ExportInterval/time.Millisecond),
+			uint64(config.Timeout/time.Millisecond),
+			uint64(config.ExportInterval/time.Millisecond),
 			cTemporality,
-			C.uint64_t(config.MaxInstruments),
-			C.uint64_t(config.CardinalityLimit),
+			uint64(config.MaxInstruments),
+			uint64(config.CardinalityLimit),
 			cTLSJSON,
 			&ptr,
 		)
@@ -4187,27 +3857,27 @@ func NewOpenTelemetryMetricSubscriber(config OpenTelemetryMetricConfig) (*OpenTe
 
 // Register registers the metric subscriber globally with the given name.
 func (s *OpenTelemetryMetricSubscriber) Register(name string) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_otel_metric_subscriber_register(s.ptr, cName) })
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.OtelMetricSubscriberRegister(s.ptr, cName) })
 }
 
 // Deregister removes the metric subscriber by name.
 func (s *OpenTelemetryMetricSubscriber) Deregister(name string) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_otel_metric_subscriber_deregister(cName) })
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.OtelMetricSubscriberDeregister(cName) })
 }
 
 // ForceFlush drains Relay delivery and collects current metric aggregates.
 func (s *OpenTelemetryMetricSubscriber) ForceFlush() error {
-	return callStatus(func() C.int32_t { return C.nemo_relay_otel_metric_subscriber_force_flush(s.ptr) })
+	return callStatus(func() int32 { return ffi.OtelMetricSubscriberForceFlush(s.ptr) })
 }
 
 // RuntimeDiagnostics returns a bounded snapshot of exporter and event-processing failures.
 func (s *OpenTelemetryMetricSubscriber) RuntimeDiagnostics() ([]ExporterRuntimeDiagnostic, error) {
-	var out *C.char
-	if err := callStatus(func() C.int32_t { return C.nemo_relay_otel_metric_subscriber_runtime_diagnostics_json(s.ptr, &out) }); err != nil {
+	var out *byte
+	if err := callStatus(func() int32 { return ffi.OtelMetricSubscriberRuntimeDiagnosticsJson(s.ptr, &out) }); err != nil {
 		return nil, err
 	}
 	return decodeExporterRuntimeDiagnostics(out)
@@ -4215,13 +3885,13 @@ func (s *OpenTelemetryMetricSubscriber) RuntimeDiagnostics() ([]ExporterRuntimeD
 
 // Shutdown performs final collection and shuts down the meter provider.
 func (s *OpenTelemetryMetricSubscriber) Shutdown() error {
-	return callStatus(func() C.int32_t { return C.nemo_relay_otel_metric_subscriber_shutdown(s.ptr) })
+	return callStatus(func() int32 { return ffi.OtelMetricSubscriberShutdown(s.ptr) })
 }
 
 // Close frees the metric subscriber handle.
 func (s *OpenTelemetryMetricSubscriber) Close() {
 	if s.ptr != nil {
-		C.nemo_relay_otel_metric_subscriber_free(s.ptr)
+		ffi.OtelMetricSubscriberFree(s.ptr)
 		s.ptr = nil
 	}
 }
@@ -4237,18 +3907,18 @@ func ScopeRegisterEventMetadataInjector(scopeUUID, name string, priority int32, 
 		return errEventMetadataInjectorCallbackNil
 	}
 	id := registerClosure(fn)
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_scope_register_event_metadata_injector(
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.ScopeRegisterEventMetadataInjector(
 			cScopeUUID,
 			cName,
-			C.int32_t(priority),
-			C.NemoRelayEventMetadataInjectorFn(C.goEventMetadataInjectorTrampoline),
+			int32(priority),
+			nativeGoEventMetadataInjectorTrampoline,
 			id,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
@@ -4256,12 +3926,12 @@ func ScopeRegisterEventMetadataInjector(scopeUUID, name string, priority int32, 
 // ScopeDeregisterEventMetadataInjector removes an event metadata injector
 // owned by an active scope.
 func ScopeDeregisterEventMetadataInjector(scopeUUID, name string) error {
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_scope_deregister_event_metadata_injector(
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.ScopeDeregisterEventMetadataInjector(
 			cScopeUUID,
 			cName,
 		)
@@ -4270,20 +3940,20 @@ func ScopeDeregisterEventMetadataInjector(scopeUUID, name string) error {
 
 func registerScopeEventSanitizer(scopeUUID, name string, priority int32, fn EventSanitizeFunc, kind int) error {
 	id := registerClosure(fn)
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	callback := C.NemoRelayEventSanitizeFn(C.goEventSanitizeTrampoline)
-	free := C.NemoRelayFreeFn(C.goFreeTrampoline)
-	return callStatus(func() C.int32_t {
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	callback := nativeGoEventSanitizeTrampoline
+	free := nativeGoFreeTrampoline
+	return callStatus(func() int32 {
 		switch kind {
 		case 0:
-			return C.nemo_relay_scope_register_mark_sanitize_guardrail(cScopeUUID, cName, C.int32_t(priority), callback, id, free)
+			return ffi.ScopeRegisterMarkSanitizeGuardrail(cScopeUUID, cName, int32(priority), callback, id, free)
 		case 1:
-			return C.nemo_relay_scope_register_scope_sanitize_start_guardrail(cScopeUUID, cName, C.int32_t(priority), callback, id, free)
+			return ffi.ScopeRegisterScopeSanitizeStartGuardrail(cScopeUUID, cName, int32(priority), callback, id, free)
 		default:
-			return C.nemo_relay_scope_register_scope_sanitize_end_guardrail(cScopeUUID, cName, C.int32_t(priority), callback, id, free)
+			return ffi.ScopeRegisterScopeSanitizeEndGuardrail(cScopeUUID, cName, int32(priority), callback, id, free)
 		}
 	})
 }
@@ -4295,11 +3965,11 @@ func ScopeRegisterMarkSanitizeGuardrail(scopeUUID, name string, priority int32, 
 
 // ScopeDeregisterMarkSanitizeGuardrail removes a scope-local mark sanitizer.
 func ScopeDeregisterMarkSanitizeGuardrail(scopeUUID, name string) error {
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_scope_deregister_mark_sanitize_guardrail(cScopeUUID, cName) })
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.ScopeDeregisterMarkSanitizeGuardrail(cScopeUUID, cName) })
 }
 
 // ScopeRegisterScopeSanitizeStartGuardrail registers a scope-local scope-start sanitizer.
@@ -4309,12 +3979,12 @@ func ScopeRegisterScopeSanitizeStartGuardrail(scopeUUID, name string, priority i
 
 // ScopeDeregisterScopeSanitizeStartGuardrail removes a scope-local scope-start sanitizer.
 func ScopeDeregisterScopeSanitizeStartGuardrail(scopeUUID, name string) error {
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_scope_deregister_scope_sanitize_start_guardrail(cScopeUUID, cName)
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.ScopeDeregisterScopeSanitizeStartGuardrail(cScopeUUID, cName)
 	})
 }
 
@@ -4325,11 +3995,11 @@ func ScopeRegisterScopeSanitizeEndGuardrail(scopeUUID, name string, priority int
 
 // ScopeDeregisterScopeSanitizeEndGuardrail removes a scope-local scope-end sanitizer.
 func ScopeDeregisterScopeSanitizeEndGuardrail(scopeUUID, name string) error {
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_scope_deregister_scope_sanitize_end_guardrail(cScopeUUID, cName) })
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.ScopeDeregisterScopeSanitizeEndGuardrail(cScopeUUID, cName) })
 }
 
 // ScopeRegisterToolSanitizeRequestGuardrail registers a scope-local guardrail
@@ -4337,16 +4007,16 @@ func ScopeDeregisterScopeSanitizeEndGuardrail(scopeUUID, name string) error {
 // scope UUID and does not affect other scopes.
 func ScopeRegisterToolSanitizeRequestGuardrail(scopeUUID, name string, priority int32, fn ToolSanitizeFunc) error {
 	id := registerClosure(fn)
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_scope_register_tool_sanitize_request_guardrail(
-			cScopeUUID, cName, C.int32_t(priority),
-			C.NemoRelayToolSanitizeFn(C.goToolSanitizeTrampoline),
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.ScopeRegisterToolSanitizeRequestGuardrail(
+			cScopeUUID, cName, int32(priority),
+			nativeGoToolSanitizeTrampoline,
 			id,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
@@ -4354,12 +4024,12 @@ func ScopeRegisterToolSanitizeRequestGuardrail(scopeUUID, name string, priority 
 // ScopeDeregisterToolSanitizeRequestGuardrail removes a scope-local tool
 // sanitize-request guardrail by name.
 func ScopeDeregisterToolSanitizeRequestGuardrail(scopeUUID, name string) error {
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_scope_deregister_tool_sanitize_request_guardrail(cScopeUUID, cName)
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.ScopeDeregisterToolSanitizeRequestGuardrail(cScopeUUID, cName)
 	})
 }
 
@@ -4367,16 +4037,16 @@ func ScopeDeregisterToolSanitizeRequestGuardrail(scopeUUID, name string) error {
 // that sanitizes tool response data.
 func ScopeRegisterToolSanitizeResponseGuardrail(scopeUUID, name string, priority int32, fn ToolSanitizeFunc) error {
 	id := registerClosure(fn)
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_scope_register_tool_sanitize_response_guardrail(
-			cScopeUUID, cName, C.int32_t(priority),
-			C.NemoRelayToolSanitizeFn(C.goToolSanitizeTrampoline),
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.ScopeRegisterToolSanitizeResponseGuardrail(
+			cScopeUUID, cName, int32(priority),
+			nativeGoToolSanitizeTrampoline,
 			id,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
@@ -4384,12 +4054,12 @@ func ScopeRegisterToolSanitizeResponseGuardrail(scopeUUID, name string, priority
 // ScopeDeregisterToolSanitizeResponseGuardrail removes a scope-local tool
 // sanitize-response guardrail by name.
 func ScopeDeregisterToolSanitizeResponseGuardrail(scopeUUID, name string) error {
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_scope_deregister_tool_sanitize_response_guardrail(cScopeUUID, cName)
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.ScopeDeregisterToolSanitizeResponseGuardrail(cScopeUUID, cName)
 	})
 }
 
@@ -4398,16 +4068,16 @@ func ScopeDeregisterToolSanitizeResponseGuardrail(scopeUUID, name string) error 
 // execution, or a non-nil pointer to an error message string to reject.
 func ScopeRegisterToolConditionalExecutionGuardrail(scopeUUID, name string, priority int32, fn ToolConditionalFunc) error {
 	id := registerClosure(fn)
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_scope_register_tool_conditional_execution_guardrail(
-			cScopeUUID, cName, C.int32_t(priority),
-			C.NemoRelayToolConditionalFn(C.goToolConditionalTrampoline),
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.ScopeRegisterToolConditionalExecutionGuardrail(
+			cScopeUUID, cName, int32(priority),
+			nativeGoToolConditionalTrampoline,
 			id,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
@@ -4415,12 +4085,12 @@ func ScopeRegisterToolConditionalExecutionGuardrail(scopeUUID, name string, prio
 // ScopeDeregisterToolConditionalExecutionGuardrail removes a scope-local tool
 // conditional-execution guardrail by name.
 func ScopeDeregisterToolConditionalExecutionGuardrail(scopeUUID, name string) error {
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_scope_deregister_tool_conditional_execution_guardrail(cScopeUUID, cName)
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.ScopeDeregisterToolConditionalExecutionGuardrail(cScopeUUID, cName)
 	})
 }
 
@@ -4428,16 +4098,16 @@ func ScopeDeregisterToolConditionalExecutionGuardrail(scopeUUID, name string) er
 // transforms tool request arguments.
 func ScopeRegisterToolRequestIntercept(scopeUUID, name string, priority int32, breakChain bool, fn ToolSanitizeFunc) error {
 	id := registerClosure(fn)
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_scope_register_tool_request_intercept(
-			cScopeUUID, cName, C.int32_t(priority), C._Bool(breakChain),
-			C.NemoRelayToolSanitizeFn(C.goToolSanitizeTrampoline),
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.ScopeRegisterToolRequestIntercept(
+			cScopeUUID, cName, int32(priority), bool(breakChain),
+			nativeGoToolSanitizeTrampoline,
 			id,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
@@ -4445,27 +4115,27 @@ func ScopeRegisterToolRequestIntercept(scopeUUID, name string, priority int32, b
 // ScopeDeregisterToolRequestIntercept removes a scope-local tool request
 // intercept by name.
 func ScopeDeregisterToolRequestIntercept(scopeUUID, name string) error {
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_scope_deregister_tool_request_intercept(cScopeUUID, cName) })
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.ScopeDeregisterToolRequestIntercept(cScopeUUID, cName) })
 }
 
 // ScopeRegisterToolExecutionIntercept registers a scope-local tool execution
 // intercept following the middleware chain pattern.
 func ScopeRegisterToolExecutionIntercept(scopeUUID, name string, priority int32, execFn ToolExecutionInterceptFunc) error {
 	execID := registerClosure(execFn)
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_scope_register_tool_execution_intercept(
-			cScopeUUID, cName, C.int32_t(priority),
-			C.NemoRelayToolExecInterceptCb(C.goToolExecInterceptTrampoline),
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.ScopeRegisterToolExecutionIntercept(
+			cScopeUUID, cName, int32(priority),
+			nativeGoToolExecInterceptTrampoline,
 			execID,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
@@ -4473,11 +4143,11 @@ func ScopeRegisterToolExecutionIntercept(scopeUUID, name string, priority int32,
 // ScopeDeregisterToolExecutionIntercept removes a scope-local tool execution
 // intercept by name, registered through either registration shape.
 func ScopeDeregisterToolExecutionIntercept(scopeUUID, name string) error {
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_scope_deregister_tool_execution_intercept(cScopeUUID, cName) })
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.ScopeDeregisterToolExecutionIntercept(cScopeUUID, cName) })
 }
 
 // ---------------------------------------------------------------------------
@@ -4488,16 +4158,16 @@ func ScopeDeregisterToolExecutionIntercept(scopeUUID, name string) error {
 // that sanitizes LLM request data.
 func ScopeRegisterLlmSanitizeRequestGuardrail(scopeUUID, name string, priority int32, fn LLMRequestFunc) error {
 	id := registerClosure(fn)
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_scope_register_llm_sanitize_request_guardrail(
-			cScopeUUID, cName, C.int32_t(priority),
-			C.NemoRelayLlmSanitizeRequestCb(C.goLlmRequestTrampoline),
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.ScopeRegisterLlmSanitizeRequestGuardrail(
+			cScopeUUID, cName, int32(priority),
+			nativeGoLlmRequestTrampoline,
 			id,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
@@ -4505,12 +4175,12 @@ func ScopeRegisterLlmSanitizeRequestGuardrail(scopeUUID, name string, priority i
 // ScopeDeregisterLlmSanitizeRequestGuardrail removes a scope-local LLM
 // sanitize-request guardrail by name.
 func ScopeDeregisterLlmSanitizeRequestGuardrail(scopeUUID, name string) error {
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_scope_deregister_llm_sanitize_request_guardrail(cScopeUUID, cName)
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.ScopeDeregisterLlmSanitizeRequestGuardrail(cScopeUUID, cName)
 	})
 }
 
@@ -4518,16 +4188,16 @@ func ScopeDeregisterLlmSanitizeRequestGuardrail(scopeUUID, name string) error {
 // that sanitizes LLM response data.
 func ScopeRegisterLlmSanitizeResponseGuardrail(scopeUUID, name string, priority int32, fn LLMResponseFunc) error {
 	id := registerClosure(fn)
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_scope_register_llm_sanitize_response_guardrail(
-			cScopeUUID, cName, C.int32_t(priority),
-			C.NemoRelayLlmSanitizeResponseCb(C.goLlmResponseTrampoline),
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.ScopeRegisterLlmSanitizeResponseGuardrail(
+			cScopeUUID, cName, int32(priority),
+			nativeGoLlmResponseTrampoline,
 			id,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
@@ -4535,12 +4205,12 @@ func ScopeRegisterLlmSanitizeResponseGuardrail(scopeUUID, name string, priority 
 // ScopeDeregisterLlmSanitizeResponseGuardrail removes a scope-local LLM
 // sanitize-response guardrail by name.
 func ScopeDeregisterLlmSanitizeResponseGuardrail(scopeUUID, name string) error {
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_scope_deregister_llm_sanitize_response_guardrail(cScopeUUID, cName)
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.ScopeDeregisterLlmSanitizeResponseGuardrail(cScopeUUID, cName)
 	})
 }
 
@@ -4548,16 +4218,16 @@ func ScopeDeregisterLlmSanitizeResponseGuardrail(scopeUUID, name string) error {
 // guardrail that conditionally gates LLM execution.
 func ScopeRegisterLlmConditionalExecutionGuardrail(scopeUUID, name string, priority int32, fn LLMConditionalFunc) error {
 	id := registerClosure(fn)
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_scope_register_llm_conditional_execution_guardrail(
-			cScopeUUID, cName, C.int32_t(priority),
-			C.NemoRelayLlmConditionalCb(C.goLlmConditionalTrampoline),
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.ScopeRegisterLlmConditionalExecutionGuardrail(
+			cScopeUUID, cName, int32(priority),
+			nativeGoLlmConditionalTrampoline,
 			id,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
@@ -4565,12 +4235,12 @@ func ScopeRegisterLlmConditionalExecutionGuardrail(scopeUUID, name string, prior
 // ScopeDeregisterLlmConditionalExecutionGuardrail removes a scope-local LLM
 // conditional-execution guardrail by name.
 func ScopeDeregisterLlmConditionalExecutionGuardrail(scopeUUID, name string) error {
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_scope_deregister_llm_conditional_execution_guardrail(cScopeUUID, cName)
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.ScopeDeregisterLlmConditionalExecutionGuardrail(cScopeUUID, cName)
 	})
 }
 
@@ -4578,16 +4248,16 @@ func ScopeDeregisterLlmConditionalExecutionGuardrail(scopeUUID, name string) err
 // transforms the LLM request using the unified annotated-aware signature.
 func ScopeRegisterLlmRequestIntercept(scopeUUID, name string, priority int32, breakChain bool, fn LLMRequestInterceptFunc) error {
 	id := registerClosure(fn)
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_scope_register_llm_request_intercept(
-			cScopeUUID, cName, C.int32_t(priority), C._Bool(breakChain),
-			C.NemoRelayLlmRequestInterceptCb(C.goLlmRequestInterceptTrampoline),
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.ScopeRegisterLlmRequestIntercept(
+			cScopeUUID, cName, int32(priority), bool(breakChain),
+			nativeGoLlmRequestInterceptTrampoline,
 			id,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
@@ -4595,27 +4265,27 @@ func ScopeRegisterLlmRequestIntercept(scopeUUID, name string, priority int32, br
 // ScopeDeregisterLlmRequestIntercept removes a scope-local LLM request
 // intercept by name.
 func ScopeDeregisterLlmRequestIntercept(scopeUUID, name string) error {
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_scope_deregister_llm_request_intercept(cScopeUUID, cName) })
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.ScopeDeregisterLlmRequestIntercept(cScopeUUID, cName) })
 }
 
 // ScopeRegisterLlmExecutionIntercept registers a scope-local LLM execution
 // intercept following the middleware chain pattern.
 func ScopeRegisterLlmExecutionIntercept(scopeUUID, name string, priority int32, execFn LLMExecutionInterceptFunc) error {
 	execID := registerClosure(execFn)
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_scope_register_llm_execution_intercept(
-			cScopeUUID, cName, C.int32_t(priority),
-			C.NemoRelayLlmExecInterceptCb(C.goLlmExecInterceptTrampoline),
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.ScopeRegisterLlmExecutionIntercept(
+			cScopeUUID, cName, int32(priority),
+			nativeGoLlmExecInterceptTrampoline,
 			execID,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
@@ -4623,11 +4293,11 @@ func ScopeRegisterLlmExecutionIntercept(scopeUUID, name string, priority int32, 
 // ScopeDeregisterLlmExecutionIntercept removes a scope-local LLM execution
 // intercept by name.
 func ScopeDeregisterLlmExecutionIntercept(scopeUUID, name string) error {
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_scope_deregister_llm_execution_intercept(cScopeUUID, cName) })
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.ScopeDeregisterLlmExecutionIntercept(cScopeUUID, cName) })
 }
 
 // ScopeRegisterLlmStreamExecutionIntercept registers a scope-local streaming
@@ -4638,17 +4308,17 @@ func ScopeRegisterLlmStreamExecutionIntercept(scopeUUID, name string, priority i
 	}
 	streamFn := execFn
 	execID := registerClosure(streamFn)
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_scope_register_llm_stream_execution_intercept(
-			cScopeUUID, cName, C.int32_t(priority),
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.ScopeRegisterLlmStreamExecutionIntercept(
+			cScopeUUID, cName, int32(priority),
 			nil,
-			C.NemoRelayLlmStreamExecInterceptCb(C.goLlmStreamInterceptTrampoline),
+			nativeGoLlmStreamInterceptTrampoline,
 			execID,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
@@ -4656,12 +4326,12 @@ func ScopeRegisterLlmStreamExecutionIntercept(scopeUUID, name string, priority i
 // ScopeDeregisterLlmStreamExecutionIntercept removes a scope-local LLM stream
 // execution intercept by name.
 func ScopeDeregisterLlmStreamExecutionIntercept(scopeUUID, name string) error {
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_scope_deregister_llm_stream_execution_intercept(cScopeUUID, cName)
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.ScopeDeregisterLlmStreamExecutionIntercept(cScopeUUID, cName)
 	})
 }
 
@@ -4674,27 +4344,27 @@ func ScopeDeregisterLlmStreamExecutionIntercept(scopeUUID, name string) error {
 // callback returns.
 func ScopeRegisterSubscriber(scopeUUID, name string, fn EventSubscriberFunc) error {
 	id := registerClosure(fn)
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_scope_register_subscriber(
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 {
+		return ffi.ScopeRegisterSubscriber(
 			cScopeUUID, cName,
-			C.NemoRelayEventSubscriberFn(C.goEventSubscriberTrampoline),
+			nativeGoEventSubscriberTrampoline,
 			id,
-			C.NemoRelayFreeFn(C.goFreeTrampoline),
+			nativeGoFreeTrampoline,
 		)
 	})
 }
 
 // ScopeDeregisterSubscriber removes a scope-local event subscriber by name.
 func ScopeDeregisterSubscriber(scopeUUID, name string) error {
-	cScopeUUID := C.CString(scopeUUID)
-	defer C.free(unsafe.Pointer(cScopeUUID))
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	return callStatus(func() C.int32_t { return C.nemo_relay_scope_deregister_subscriber(cScopeUUID, cName) })
+	cScopeUUID := nativeCString(scopeUUID)
+	defer nativeFree(unsafe.Pointer(cScopeUUID))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	return callStatus(func() int32 { return ffi.ScopeDeregisterSubscriber(cScopeUUID, cName) })
 }
 
 // ---------------------------------------------------------------------------
@@ -4704,46 +4374,46 @@ func ScopeDeregisterSubscriber(scopeUUID, name string) error {
 // ToolRequestIntercepts runs the registered tool request intercept chain on the
 // given arguments and returns the transformed arguments.
 func ToolRequestIntercepts(name string, args json.RawMessage) (json.RawMessage, error) {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	cArgs := C.CString(string(args))
-	defer C.free(unsafe.Pointer(cArgs))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	cArgs := nativeCString(string(args))
+	defer nativeFree(unsafe.Pointer(cArgs))
 
-	var out *C.char
-	if err := callStatus(func() C.int32_t { return C.nemo_relay_tool_request_intercepts(cName, cArgs, &out) }); err != nil {
+	var out *byte
+	if err := callStatus(func() int32 { return ffi.ToolRequestIntercepts(cName, cArgs, &out) }); err != nil {
 		return nil, err
 	}
-	defer C.nemo_relay_string_free(out)
-	return json.RawMessage(C.GoString(out)), nil
+	defer ffi.StringFree(out)
+	return json.RawMessage(nativeGoString(out)), nil
 }
 
 // ToolConditionalExecution runs the registered tool conditional execution
 // guardrail chain. Returns nil if all guardrails pass, or an error with the
 // rejection reason if blocked.
 func ToolConditionalExecution(name string, args json.RawMessage) error {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	cArgs := C.CString(string(args))
-	defer C.free(unsafe.Pointer(cArgs))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	cArgs := nativeCString(string(args))
+	defer nativeFree(unsafe.Pointer(cArgs))
 
-	return callStatus(func() C.int32_t { return C.nemo_relay_tool_conditional_execution(cName, cArgs) })
+	return callStatus(func() int32 { return ffi.ToolConditionalExecution(cName, cArgs) })
 }
 
 // LlmRequestIntercepts runs the registered LLM request intercept chain on the
 // given request (serialized as JSON) and returns the transformed request JSON.
 func LlmRequestIntercepts(name string, request json.RawMessage) (LLMRequestInterceptOutcome, error) {
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	cRequest := C.CString(string(request))
-	defer C.free(unsafe.Pointer(cRequest))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
+	cRequest := nativeCString(string(request))
+	defer nativeFree(unsafe.Pointer(cRequest))
 
-	var out *C.char
-	if err := callStatus(func() C.int32_t { return C.nemo_relay_llm_request_intercepts(cName, cRequest, &out) }); err != nil {
+	var out *byte
+	if err := callStatus(func() int32 { return ffi.LlmRequestIntercepts(cName, cRequest, &out) }); err != nil {
 		return LLMRequestInterceptOutcome{}, err
 	}
-	defer C.nemo_relay_string_free(out)
+	defer ffi.StringFree(out)
 	var outcome LLMRequestInterceptOutcome
-	if err := jsonUnmarshal([]byte(C.GoString(out)), &outcome); err != nil {
+	if err := jsonUnmarshal([]byte(nativeGoString(out)), &outcome); err != nil {
 		return LLMRequestInterceptOutcome{}, err
 	}
 	return outcome, nil
@@ -4754,24 +4424,24 @@ func LlmRequestIntercepts(name string, request json.RawMessage) (LLMRequestInter
 // rejection reason if blocked. The request should be in LLMRequest JSON format
 // ({"headers": {...}, "content": {...}}).
 func LlmConditionalExecution(request json.RawMessage) error {
-	cRequest := C.CString(string(request))
-	defer C.free(unsafe.Pointer(cRequest))
+	cRequest := nativeCString(string(request))
+	defer nativeFree(unsafe.Pointer(cRequest))
 
-	return callStatus(func() C.int32_t { return C.nemo_relay_llm_conditional_execution(cRequest) })
+	return callStatus(func() int32 { return ffi.LlmConditionalExecution(cRequest) })
 }
 
 const nilContextMessage = "context is nil"
 
-func callCancellation(ctx context.Context) (*C.FfiCancellation, func(), error) {
+func callCancellation(ctx context.Context) (*nativeFfiCancellation, func(), error) {
 	if ctx == nil {
 		return nil, func() { /* No cancellation watcher was installed. */ }, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, func() { /* No cancellation watcher was installed. */ }, err
 	}
-	signal := C.nemo_relay_cancellation_create()
-	stop := watchCancellation(ctx, func() { C.nemo_relay_cancellation_cancel(signal) })
-	return signal, func() { stop(); C.nemo_relay_cancellation_free(signal) }, nil
+	signal := ffi.CancellationCreate()
+	stop := watchCancellation(ctx, func() { ffi.CancellationCancel(signal) })
+	return signal, func() { stop(); ffi.CancellationFree(signal) }, nil
 }
 
 // LlmCallExecuteContext runs a managed LLM call with cooperative provider

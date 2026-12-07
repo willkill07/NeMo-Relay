@@ -74,15 +74,12 @@ Use [Node.js Getting Started](/getting-started/quick-start/nodejs) to confirm th
 
 ## Go Tests Cannot Find The FFI Library
 
-The Go binding loads the shared FFI library through CGo. Build the release FFI library before running Go tests, and point the linker and runtime loader at the release target directory:
-
-```bash
-cargo build --release -p nemo-relay-ffi
-cd go/nemo_relay
-CGO_LDFLAGS="-L../../target/release" LD_LIBRARY_PATH="../../target/release" go test -race -v ./...
-```
-
-On macOS, use `DYLD_LIBRARY_PATH="../../target/release"` instead of `LD_LIBRARY_PATH` when the runtime loader cannot find the library.
+Run `just test-go` from the repository checkout to build the shared library
+and pass its path to the test runner. When running tests directly, set
+`NEMO_RELAY_FFI_LIBRARY` to the matching library from your Cargo output directory.
+Use `libnemo_relay_ffi.so` on Linux, `libnemo_relay_ffi.dylib` on macOS, or
+`nemo_relay_ffi.dll` on Windows. Rebuild the library from the same revision as the
+Go binding if the startup error reports a missing symbol.
 
 ## Scope Stack Is Empty
 

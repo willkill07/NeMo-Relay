@@ -573,7 +573,7 @@ LLM calls use their own context type. Use the following APIs to pass and read it
 | Python | `LlmApplicationExecutionContext` through `llm.execute(..., execution_context=value)` or `llm.stream_execute(...)` | `context.execution_context` |
 | Node.js | `LlmApplicationExecutionContext` through `executionContext` in `typedLlmExecute` or `typedLlmStreamExecute` options | `context.executionContext` |
 | Go | `WithLLMApplicationExecutionContext(&LLMApplicationExecutionContext{...})` on `LlmCallExecute` or `LlmStreamCallExecute` | `context.ExecutionContext` |
-| C | `execution_context_json` immediately before `cancellation` on either managed LLM execute function | `context.execution_context_json` |
+| C | `execution_context_json` immediately before `cancellation` on either managed LLM execute function | `context->execution_context_json` |
 | Rust native and gRPC plugins | Host-supplied context; SDKs export `LlmApplicationExecutionContext` | `context.execution_context()` |
 | Python gRPC plugins | Host-supplied `LlmApplicationExecutionContext` | `context.execution_context` |
 

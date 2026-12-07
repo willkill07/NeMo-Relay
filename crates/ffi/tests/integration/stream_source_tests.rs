@@ -158,7 +158,7 @@ unsafe extern "C" fn passthrough(
     _data: *mut libc::c_void,
     _name: *const c_char,
     request: *const c_char,
-    _context: NemoRelayLlmExecutionContext,
+    _context: *const NemoRelayLlmExecutionContext,
     next: NemoRelayLlmExecNextFn,
     next_context: *mut libc::c_void,
 ) -> *mut c_char {
@@ -289,7 +289,7 @@ unsafe extern "C" fn fail_after_next(
     _: *mut libc::c_void,
     _: *const c_char,
     request: *const c_char,
-    _: NemoRelayLlmExecutionContext,
+    _: *const NemoRelayLlmExecutionContext,
     next: NemoRelayLlmExecNextFn,
     next_context: *mut libc::c_void,
 ) -> *mut c_char {
@@ -477,7 +477,7 @@ fn invalid_stream_registrations_release_callback_state() {
         _: *mut libc::c_void,
         _: *const c_char,
         _: *const c_char,
-        _: NemoRelayLlmExecutionContext,
+        _: *const NemoRelayLlmExecutionContext,
         _: NemoRelayLlmStreamExecNextFn,
         _: *mut libc::c_void,
     ) -> *mut FfiLlmStreamSource {

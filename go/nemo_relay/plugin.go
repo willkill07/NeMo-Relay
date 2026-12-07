@@ -3,92 +3,6 @@
 
 package nemo_relay
 
-/*
-#include <stdint.h>
-#include <stdbool.h>
-#include <stdlib.h>
-
-typedef struct FfiPluginContext FfiPluginContext;
-typedef struct FfiPluginHostActivation FfiPluginHostActivation;
-typedef struct FfiLlmSanitizeRequestCodec FfiLlmSanitizeRequestCodec;
-typedef struct FfiLlmSanitizeResponseCodec FfiLlmSanitizeResponseCodec;
-typedef struct NemoRelayLlmSanitizeRequestContext { uint32_t codec_kind; const char* codec_id; const FfiLlmSanitizeRequestCodec* codec; } NemoRelayLlmSanitizeRequestContext;
-typedef struct NemoRelayLlmSanitizeResponseContext { uint32_t codec_kind; const char* codec_id; const FfiLlmSanitizeResponseCodec* codec; } NemoRelayLlmSanitizeResponseContext;
-typedef NemoRelayLlmSanitizeRequestContext NemoRelayLlmRequestContext;
-typedef NemoRelayLlmSanitizeResponseContext NemoRelayLlmResponseContext;
-typedef struct FfiLlmOptimizationRecorder FfiLlmOptimizationRecorder;
-typedef struct NemoRelayLlmExecutionContext { const char* execution_context_json; NemoRelayLlmRequestContext request_codec; const NemoRelayLlmResponseContext* response_codec; const FfiLlmOptimizationRecorder* optimization_recorder; } NemoRelayLlmExecutionContext;
-
-typedef struct FfiLlmStreamSource FfiLlmStreamSource;
-typedef FfiLlmStreamSource* (*NemoRelayLlmStreamExecCb)(void*, const char*);
-typedef FfiLlmStreamSource* (*NemoRelayLlmStreamExecNextFn)(const char*, void*);
-typedef FfiLlmStreamSource* (*NemoRelayLlmStreamExecInterceptCb)(void*, const char*, const char*, NemoRelayLlmExecutionContext, NemoRelayLlmStreamExecNextFn, void*);
-extern FfiLlmStreamSource* goLlmStreamExecTrampoline(void*, const char*);
-extern FfiLlmStreamSource* goLlmStreamInterceptTrampoline(void*, const char*, const char*, NemoRelayLlmExecutionContext, NemoRelayLlmStreamExecNextFn, void*);
-typedef void (*NemoRelayFreeFn)(void* user_data);
-typedef char* (*NemoRelayPluginValidateCb)(void* user_data, const char* plugin_config_json);
-typedef int32_t (*NemoRelayPluginRegisterCb)(void* user_data, const char* plugin_config_json, FfiPluginContext* ctx);
-typedef void (*NemoRelayEventSubscriberFn)(void* user_data, const void* event);
-typedef char* (*NemoRelayEventMetadataInjectorFn)(void* user_data, const void* event);
-typedef char* (*NemoRelayEventSanitizeFn)(void* user_data, const void* event, const char* fields_json);
-typedef char* (*NemoRelayToolSanitizeFn)(void* user_data, const char* name, const char* args_json);
-typedef char* (*NemoRelayToolConditionalFn)(void* user_data, const char* name, const char* args_json);
-typedef void* (*NemoRelayLlmSanitizeRequestCb)(void* user_data, const void* request, NemoRelayLlmSanitizeRequestContext context);
-typedef char* (*NemoRelayLlmSanitizeResponseCb)(void* user_data, const char* response_json, NemoRelayLlmSanitizeResponseContext context);
-typedef char* (*NemoRelayLlmConditionalCb)(void* user_data, const void* request);
-typedef int32_t (*NemoRelayLlmRequestInterceptCb)(void* user_data, const char* name, const void* request, const char* annotated_json, char** out_outcome_json);
-typedef char* (*NemoRelayLlmExecNextFn)(const char* native_json, void* next_ctx);
-typedef char* (*NemoRelayLlmExecInterceptCb)(void* user_data, const char* name, const char* native_json, NemoRelayLlmExecutionContext context, NemoRelayLlmExecNextFn next_fn, void* next_ctx);
-typedef char* (*NemoRelayToolExecNextFn)(const char* args_json, void* next_ctx);
-typedef char* (*NemoRelayToolExecInterceptCb)(void* user_data, const char* context_json, NemoRelayToolExecNextFn next_fn, void* next_ctx);
-
-extern int32_t nemo_relay_plugin_initialize(const char* config_json, const char* additional_plugins_toml, FfiPluginHostActivation** out_activation, char** out_report_json);
-extern int32_t nemo_relay_plugin_host_activation_report_json(FfiPluginHostActivation* activation, char** out_report_json);
-extern int32_t nemo_relay_plugin_host_activation_is_active(FfiPluginHostActivation* activation, _Bool* out_active);
-extern int32_t nemo_relay_plugin_validate(const char* config_json, const char* additional_plugins_toml, char** out_report_json);
-extern int32_t nemo_relay_plugin_validate_exact(const char* config_json, char** out_report_json);
-extern int32_t nemo_relay_plugin_host_activation_close(FfiPluginHostActivation* activation);
-extern void nemo_relay_plugin_host_activation_free(FfiPluginHostActivation** activation);
-extern int32_t nemo_relay_list_plugin_kinds_json(char** out_json);
-extern int32_t nemo_relay_register_plugin(const char* plugin_kind, NemoRelayPluginValidateCb validate_cb, NemoRelayPluginRegisterCb register_cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_deregister_plugin(const char* plugin_kind);
-extern void nemo_relay_string_free(char* ptr);
-
-extern int32_t nemo_relay_plugin_context_register_subscriber(FfiPluginContext* ctx, const char* name, NemoRelayEventSubscriberFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_plugin_context_register_event_metadata_injector(FfiPluginContext* ctx, const char* name, int32_t priority, NemoRelayEventMetadataInjectorFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_plugin_context_register_mark_sanitize_guardrail(FfiPluginContext* ctx, const char* name, int32_t priority, NemoRelayEventSanitizeFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_plugin_context_register_scope_sanitize_start_guardrail(FfiPluginContext* ctx, const char* name, int32_t priority, NemoRelayEventSanitizeFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_plugin_context_register_scope_sanitize_end_guardrail(FfiPluginContext* ctx, const char* name, int32_t priority, NemoRelayEventSanitizeFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_plugin_context_register_tool_sanitize_request_guardrail(FfiPluginContext* ctx, const char* name, int32_t priority, NemoRelayToolSanitizeFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_plugin_context_register_tool_sanitize_response_guardrail(FfiPluginContext* ctx, const char* name, int32_t priority, NemoRelayToolSanitizeFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_plugin_context_register_tool_conditional_execution_guardrail(FfiPluginContext* ctx, const char* name, int32_t priority, NemoRelayToolConditionalFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_plugin_context_register_llm_sanitize_request_guardrail(FfiPluginContext* ctx, const char* name, int32_t priority, NemoRelayLlmSanitizeRequestCb cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_plugin_context_register_llm_sanitize_response_guardrail(FfiPluginContext* ctx, const char* name, int32_t priority, NemoRelayLlmSanitizeResponseCb cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_plugin_context_register_llm_conditional_execution_guardrail(FfiPluginContext* ctx, const char* name, int32_t priority, NemoRelayLlmConditionalCb cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_plugin_context_register_llm_request_intercept(FfiPluginContext* ctx, const char* name, int32_t priority, _Bool break_chain, NemoRelayLlmRequestInterceptCb cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_plugin_context_register_tool_request_intercept(FfiPluginContext* ctx, const char* name, int32_t priority, _Bool break_chain, NemoRelayToolSanitizeFn cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_plugin_context_register_llm_execution_intercept(FfiPluginContext* ctx, const char* name, int32_t priority, NemoRelayLlmExecInterceptCb cb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_plugin_context_register_llm_stream_execution_intercept(FfiPluginContext* ctx, const char* name, int32_t priority, NemoRelayLlmExecInterceptCb cb, NemoRelayLlmStreamExecInterceptCb, void* user_data, NemoRelayFreeFn free_fn);
-extern int32_t nemo_relay_plugin_context_register_tool_execution_intercept(FfiPluginContext* ctx, const char* name, int32_t priority, NemoRelayToolExecInterceptCb cb, void* user_data, NemoRelayFreeFn free_fn);
-
-extern char* goPluginValidateTrampoline(void*, const char*);
-extern int32_t goPluginRegisterTrampoline(void*, const char*, FfiPluginContext*);
-extern void goEventSubscriberTrampoline(void*, const void*);
-extern char* goEventMetadataInjectorTrampoline(void*, const void*);
-extern char* goEventSanitizeTrampoline(void*, const void*, const char*);
-extern void goFreeTrampoline(void*);
-extern char* goToolSanitizeTrampoline(void*, const char*, const char*);
-extern char* goToolConditionalTrampoline(void*, const char*, const char*);
-extern void* goLlmRequestTrampoline(void*, const void*, NemoRelayLlmSanitizeRequestContext);
-extern char* goLlmResponseTrampoline(void*, const char*, NemoRelayLlmSanitizeResponseContext);
-extern char* goLlmConditionalTrampoline(void*, const void*);
-extern char* goLlmExecInterceptTrampoline(void*, const char*, const char*, NemoRelayLlmExecutionContext, NemoRelayLlmExecNextFn, void*);
-extern int32_t goLlmRequestInterceptTrampoline(void*, const char*, const void*, const char*, char**);
-extern char* goToolExecInterceptTrampoline(void*, const char*, NemoRelayToolExecNextFn, void*);
-extern char* goToolExecInterceptContextTrampoline(void*, const char*, NemoRelayToolExecNextFn, void*);
-*/
-import "C"
-
 import (
 	"errors"
 	"log"
@@ -109,18 +23,18 @@ func checkedJSONString(err error, raw func() string, free func()) (string, error
 
 var (
 	initializePluginHostJSON = func(configJSON string, additionalPluginsTOML *string) (unsafe.Pointer, string, error) {
-		cConfig := C.CString(configJSON)
-		defer C.free(unsafe.Pointer(cConfig))
-		var cAdditional *C.char
+		cConfig := nativeCString(configJSON)
+		defer nativeFree(unsafe.Pointer(cConfig))
+		var cAdditional *byte
 		if additionalPluginsTOML != nil {
-			cAdditional = C.CString(*additionalPluginsTOML)
-			defer C.free(unsafe.Pointer(cAdditional))
+			cAdditional = nativeCString(*additionalPluginsTOML)
+			defer nativeFree(unsafe.Pointer(cAdditional))
 		}
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
-		var activation *C.FfiPluginHostActivation
-		var report *C.char
-		if err := callStatus(func() C.int32_t { return C.nemo_relay_plugin_initialize(cConfig, cAdditional, &activation, &report) }); err != nil {
+		var activation *nativeFfiPluginHostActivation
+		var report *byte
+		if err := callStatus(func() int32 { return ffi.PluginInitialize(cConfig, cAdditional, &activation, &report) }); err != nil {
 			cleanupPartialPluginHostActivation(activation, report)
 			return nil, "", err
 		}
@@ -128,42 +42,42 @@ var (
 			cleanupPartialPluginHostActivation(activation, report)
 			return nil, "", errors.New("plugin host activation returned incomplete outputs")
 		}
-		defer C.nemo_relay_string_free(report)
-		return unsafe.Pointer(activation), C.GoString(report), nil
+		defer ffi.StringFree(report)
+		return unsafe.Pointer(activation), nativeGoString(report), nil
 	}
 	validatePluginHostJSON = func(configJSON string, additionalPluginsTOML *string) (string, error) {
-		config := C.CString(configJSON)
-		defer C.free(unsafe.Pointer(config))
-		var additional *C.char
+		config := nativeCString(configJSON)
+		defer nativeFree(unsafe.Pointer(config))
+		var additional *byte
 		if additionalPluginsTOML != nil {
-			additional = C.CString(*additionalPluginsTOML)
-			defer C.free(unsafe.Pointer(additional))
+			additional = nativeCString(*additionalPluginsTOML)
+			defer nativeFree(unsafe.Pointer(additional))
 		}
-		var report *C.char
-		return checkedJSONString(callStatus(func() C.int32_t { return C.nemo_relay_plugin_validate(config, additional, &report) }), func() string { return C.GoString(report) }, func() {
-			C.nemo_relay_string_free(report)
+		var report *byte
+		return checkedJSONString(callStatus(func() int32 { return ffi.PluginValidate(config, additional, &report) }), func() string { return nativeGoString(report) }, func() {
+			ffi.StringFree(report)
 		})
 	}
 	validateExactPluginHostJSON = func(configJSON string) (string, error) {
-		config := C.CString(configJSON)
-		defer C.free(unsafe.Pointer(config))
-		var report *C.char
-		return checkedJSONString(callStatus(func() C.int32_t { return C.nemo_relay_plugin_validate_exact(config, &report) }), func() string { return C.GoString(report) }, func() {
-			C.nemo_relay_string_free(report)
+		config := nativeCString(configJSON)
+		defer nativeFree(unsafe.Pointer(config))
+		var report *byte
+		return checkedJSONString(callStatus(func() int32 { return ffi.PluginValidateExact(config, &report) }), func() string { return nativeGoString(report) }, func() {
+			ffi.StringFree(report)
 		})
 	}
 	pluginHostActivationReportJSON = func(ptr unsafe.Pointer) (string, error) {
-		var report *C.char
-		return checkedJSONString(callStatus(func() C.int32_t {
-			return C.nemo_relay_plugin_host_activation_report_json((*C.FfiPluginHostActivation)(ptr), &report)
-		}), func() string { return C.GoString(report) }, func() {
-			C.nemo_relay_string_free(report)
+		var report *byte
+		return checkedJSONString(callStatus(func() int32 {
+			return ffi.PluginHostActivationReportJson((*nativeFfiPluginHostActivation)(ptr), &report)
+		}), func() string { return nativeGoString(report) }, func() {
+			ffi.StringFree(report)
 		})
 	}
 	pluginHostActivationIsActive = func(ptr unsafe.Pointer) (bool, error) {
-		var active C.bool
-		if err := callStatus(func() C.int32_t {
-			return C.nemo_relay_plugin_host_activation_is_active((*C.FfiPluginHostActivation)(ptr), &active)
+		var active bool
+		if err := callStatus(func() int32 {
+			return ffi.PluginHostActivationIsActive((*nativeFfiPluginHostActivation)(ptr), &active)
 		}); err != nil {
 			return false, err
 		}
@@ -172,27 +86,27 @@ var (
 	clearPluginHostActivation = func(ptr unsafe.Pointer) error {
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
-		return callStatus(func() C.int32_t { return C.nemo_relay_plugin_host_activation_close((*C.FfiPluginHostActivation)(ptr)) })
+		return callStatus(func() int32 { return ffi.PluginHostActivationClose((*nativeFfiPluginHostActivation)(ptr)) })
 	}
 	freePluginHostActivation = func(ptr unsafe.Pointer) {
-		activation := (*C.FfiPluginHostActivation)(ptr)
-		C.nemo_relay_plugin_host_activation_free(&activation)
+		activation := (*nativeFfiPluginHostActivation)(ptr)
+		ffi.PluginHostActivationFree(&activation)
 	}
 	listPluginKindsJSON = func() (string, error) {
-		var out *C.char
-		return checkedJSONString(callStatus(func() C.int32_t { return C.nemo_relay_list_plugin_kinds_json(&out) }), func() string { return C.GoString(out) }, func() {
-			C.nemo_relay_string_free(out)
+		var out *byte
+		return checkedJSONString(callStatus(func() int32 { return ffi.ListPluginKindsJson(&out) }), func() string { return nativeGoString(out) }, func() {
+			ffi.StringFree(out)
 		})
 	}
 )
 
-func cleanupPartialPluginHostActivation(activation *C.FfiPluginHostActivation, report *C.char) {
+func cleanupPartialPluginHostActivation(activation *nativeFfiPluginHostActivation, report *byte) {
 	if report != nil {
-		C.nemo_relay_string_free(report)
+		ffi.StringFree(report)
 	}
 	if activation != nil {
-		C.nemo_relay_plugin_host_activation_close(activation)
-		C.nemo_relay_plugin_host_activation_free(&activation)
+		ffi.PluginHostActivationClose(activation)
+		ffi.PluginHostActivationFree(&activation)
 	}
 }
 
@@ -340,7 +254,7 @@ type pluginHostActivationState struct {
 
 // PluginContext is the component-scoped registration context passed to plugins.
 type PluginContext struct {
-	ptr *C.FfiPluginContext
+	ptr *nativeFfiPluginContext
 }
 
 // Plugin is the plugin callback contract.
@@ -593,16 +507,16 @@ func ListPluginKinds() ([]string, error) {
 //
 // Registering the same kind twice returns an error.
 func RegisterPlugin(pluginKind string, plugin Plugin) error {
-	cPluginKind := C.CString(pluginKind)
-	defer C.free(unsafe.Pointer(cPluginKind))
+	cPluginKind := nativeCString(pluginKind)
+	defer nativeFree(unsafe.Pointer(cPluginKind))
 	userData := registerClosure(plugin)
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_register_plugin(
+	return callStatus(func() int32 {
+		return ffi.RegisterPlugin(
 			cPluginKind,
-			(C.NemoRelayPluginValidateCb)(C.goPluginValidateTrampoline),
-			(C.NemoRelayPluginRegisterCb)(C.goPluginRegisterTrampoline),
+			(nativeCallback)(nativeGoPluginValidateTrampoline),
+			(nativeCallback)(nativeGoPluginRegisterTrampoline),
 			userData,
-			(C.NemoRelayFreeFn)(C.goFreeTrampoline),
+			(nativeCallback)(nativeGoFreeTrampoline),
 		)
 	})
 }
@@ -612,9 +526,9 @@ func RegisterPlugin(pluginKind string, plugin Plugin) error {
 // This affects future validation and initialization only. Active runtime
 // registrations remain until the owning PluginHostActivation closes.
 func DeregisterPlugin(pluginKind string) error {
-	cPluginKind := C.CString(pluginKind)
-	defer C.free(unsafe.Pointer(cPluginKind))
-	return callStatus(func() C.int32_t { return C.nemo_relay_deregister_plugin(cPluginKind) })
+	cPluginKind := nativeCString(pluginKind)
+	defer nativeFree(unsafe.Pointer(cPluginKind))
+	return callStatus(func() int32 { return ffi.DeregisterPlugin(cPluginKind) })
 }
 
 // RegisterSubscriber registers an infallible event subscriber for this
@@ -624,16 +538,16 @@ func (ctx *PluginContext) RegisterSubscriber(name string, fn EventSubscriberFunc
 	if ctx == nil || ctx.ptr == nil {
 		return errors.New(errPluginContextClosed)
 	}
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
 	userData := registerClosure(fn)
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_plugin_context_register_subscriber(
+	return callStatus(func() int32 {
+		return ffi.PluginContextRegisterSubscriber(
 			ctx.ptr,
 			cName,
-			(C.NemoRelayEventSubscriberFn)(C.goEventSubscriberTrampoline),
+			(nativeCallback)(nativeGoEventSubscriberTrampoline),
 			userData,
-			(C.NemoRelayFreeFn)(C.goFreeTrampoline),
+			(nativeCallback)(nativeGoFreeTrampoline),
 		)
 	})
 }
@@ -648,17 +562,17 @@ func (ctx *PluginContext) RegisterEventMetadataInjector(name string, priority in
 	if fn == nil {
 		return errEventMetadataInjectorCallbackNil
 	}
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
 	userData := registerClosure(fn)
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_plugin_context_register_event_metadata_injector(
+	return callStatus(func() int32 {
+		return ffi.PluginContextRegisterEventMetadataInjector(
 			ctx.ptr,
 			cName,
-			C.int32_t(priority),
-			(C.NemoRelayEventMetadataInjectorFn)(C.goEventMetadataInjectorTrampoline),
+			int32(priority),
+			(nativeCallback)(nativeGoEventMetadataInjectorTrampoline),
 			userData,
-			(C.NemoRelayFreeFn)(C.goFreeTrampoline),
+			(nativeCallback)(nativeGoFreeTrampoline),
 		)
 	})
 }
@@ -667,19 +581,19 @@ func (ctx *PluginContext) registerEventSanitizer(name string, priority int32, fn
 	if ctx == nil || ctx.ptr == nil {
 		return errors.New(errPluginContextClosed)
 	}
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
 	userData := registerClosure(fn)
-	callback := C.NemoRelayEventSanitizeFn(C.goEventSanitizeTrampoline)
-	free := C.NemoRelayFreeFn(C.goFreeTrampoline)
-	return callStatus(func() C.int32_t {
+	callback := nativeGoEventSanitizeTrampoline
+	free := nativeGoFreeTrampoline
+	return callStatus(func() int32 {
 		switch surface {
 		case 0:
-			return C.nemo_relay_plugin_context_register_mark_sanitize_guardrail(ctx.ptr, cName, C.int32_t(priority), callback, userData, free)
+			return ffi.PluginContextRegisterMarkSanitizeGuardrail(ctx.ptr, cName, int32(priority), callback, userData, free)
 		case 1:
-			return C.nemo_relay_plugin_context_register_scope_sanitize_start_guardrail(ctx.ptr, cName, C.int32_t(priority), callback, userData, free)
+			return ffi.PluginContextRegisterScopeSanitizeStartGuardrail(ctx.ptr, cName, int32(priority), callback, userData, free)
 		default:
-			return C.nemo_relay_plugin_context_register_scope_sanitize_end_guardrail(ctx.ptr, cName, C.int32_t(priority), callback, userData, free)
+			return ffi.PluginContextRegisterScopeSanitizeEndGuardrail(ctx.ptr, cName, int32(priority), callback, userData, free)
 		}
 	})
 }
@@ -704,17 +618,17 @@ func (ctx *PluginContext) RegisterToolSanitizeRequestGuardrail(name string, prio
 	if ctx == nil || ctx.ptr == nil {
 		return errors.New(errPluginContextClosed)
 	}
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
 	userData := registerClosure(fn)
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_plugin_context_register_tool_sanitize_request_guardrail(
+	return callStatus(func() int32 {
+		return ffi.PluginContextRegisterToolSanitizeRequestGuardrail(
 			ctx.ptr,
 			cName,
-			C.int32_t(priority),
-			(C.NemoRelayToolSanitizeFn)(C.goToolSanitizeTrampoline),
+			int32(priority),
+			(nativeCallback)(nativeGoToolSanitizeTrampoline),
 			userData,
-			(C.NemoRelayFreeFn)(C.goFreeTrampoline),
+			(nativeCallback)(nativeGoFreeTrampoline),
 		)
 	})
 }
@@ -724,17 +638,17 @@ func (ctx *PluginContext) RegisterToolSanitizeResponseGuardrail(name string, pri
 	if ctx == nil || ctx.ptr == nil {
 		return errors.New(errPluginContextClosed)
 	}
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
 	userData := registerClosure(fn)
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_plugin_context_register_tool_sanitize_response_guardrail(
+	return callStatus(func() int32 {
+		return ffi.PluginContextRegisterToolSanitizeResponseGuardrail(
 			ctx.ptr,
 			cName,
-			C.int32_t(priority),
-			(C.NemoRelayToolSanitizeFn)(C.goToolSanitizeTrampoline),
+			int32(priority),
+			(nativeCallback)(nativeGoToolSanitizeTrampoline),
 			userData,
-			(C.NemoRelayFreeFn)(C.goFreeTrampoline),
+			(nativeCallback)(nativeGoFreeTrampoline),
 		)
 	})
 }
@@ -744,17 +658,17 @@ func (ctx *PluginContext) RegisterToolConditionalExecutionGuardrail(name string,
 	if ctx == nil || ctx.ptr == nil {
 		return errors.New(errPluginContextClosed)
 	}
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
 	userData := registerClosure(fn)
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_plugin_context_register_tool_conditional_execution_guardrail(
+	return callStatus(func() int32 {
+		return ffi.PluginContextRegisterToolConditionalExecutionGuardrail(
 			ctx.ptr,
 			cName,
-			C.int32_t(priority),
-			(C.NemoRelayToolConditionalFn)(C.goToolConditionalTrampoline),
+			int32(priority),
+			(nativeCallback)(nativeGoToolConditionalTrampoline),
 			userData,
-			(C.NemoRelayFreeFn)(C.goFreeTrampoline),
+			(nativeCallback)(nativeGoFreeTrampoline),
 		)
 	})
 }
@@ -764,17 +678,17 @@ func (ctx *PluginContext) RegisterLlmSanitizeRequestGuardrail(name string, prior
 	if ctx == nil || ctx.ptr == nil {
 		return errors.New(errPluginContextClosed)
 	}
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
 	userData := registerClosure(fn)
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_plugin_context_register_llm_sanitize_request_guardrail(
+	return callStatus(func() int32 {
+		return ffi.PluginContextRegisterLlmSanitizeRequestGuardrail(
 			ctx.ptr,
 			cName,
-			C.int32_t(priority),
-			(C.NemoRelayLlmSanitizeRequestCb)(C.goLlmRequestTrampoline),
+			int32(priority),
+			(nativeCallback)(nativeGoLlmRequestTrampoline),
 			userData,
-			(C.NemoRelayFreeFn)(C.goFreeTrampoline),
+			(nativeCallback)(nativeGoFreeTrampoline),
 		)
 	})
 }
@@ -784,17 +698,17 @@ func (ctx *PluginContext) RegisterLlmSanitizeResponseGuardrail(name string, prio
 	if ctx == nil || ctx.ptr == nil {
 		return errors.New(errPluginContextClosed)
 	}
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
 	userData := registerClosure(fn)
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_plugin_context_register_llm_sanitize_response_guardrail(
+	return callStatus(func() int32 {
+		return ffi.PluginContextRegisterLlmSanitizeResponseGuardrail(
 			ctx.ptr,
 			cName,
-			C.int32_t(priority),
-			(C.NemoRelayLlmSanitizeResponseCb)(C.goLlmResponseTrampoline),
+			int32(priority),
+			(nativeCallback)(nativeGoLlmResponseTrampoline),
 			userData,
-			(C.NemoRelayFreeFn)(C.goFreeTrampoline),
+			(nativeCallback)(nativeGoFreeTrampoline),
 		)
 	})
 }
@@ -804,17 +718,17 @@ func (ctx *PluginContext) RegisterLlmConditionalExecutionGuardrail(name string, 
 	if ctx == nil || ctx.ptr == nil {
 		return errors.New(errPluginContextClosed)
 	}
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
 	userData := registerClosure(fn)
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_plugin_context_register_llm_conditional_execution_guardrail(
+	return callStatus(func() int32 {
+		return ffi.PluginContextRegisterLlmConditionalExecutionGuardrail(
 			ctx.ptr,
 			cName,
-			C.int32_t(priority),
-			(C.NemoRelayLlmConditionalCb)(C.goLlmConditionalTrampoline),
+			int32(priority),
+			(nativeCallback)(nativeGoLlmConditionalTrampoline),
 			userData,
-			(C.NemoRelayFreeFn)(C.goFreeTrampoline),
+			(nativeCallback)(nativeGoFreeTrampoline),
 		)
 	})
 }
@@ -827,18 +741,18 @@ func (ctx *PluginContext) RegisterLlmRequestIntercept(name string, priority int3
 	if ctx == nil || ctx.ptr == nil {
 		return errors.New(errPluginContextClosed)
 	}
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
 	userData := registerClosure(fn)
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_plugin_context_register_llm_request_intercept(
+	return callStatus(func() int32 {
+		return ffi.PluginContextRegisterLlmRequestIntercept(
 			ctx.ptr,
 			cName,
-			C.int32_t(priority),
-			C._Bool(breakChain),
-			(C.NemoRelayLlmRequestInterceptCb)(C.goLlmRequestInterceptTrampoline),
+			int32(priority),
+			bool(breakChain),
+			(nativeCallback)(nativeGoLlmRequestInterceptTrampoline),
 			userData,
-			(C.NemoRelayFreeFn)(C.goFreeTrampoline),
+			(nativeCallback)(nativeGoFreeTrampoline),
 		)
 	})
 }
@@ -851,18 +765,18 @@ func (ctx *PluginContext) RegisterToolRequestIntercept(name string, priority int
 	if ctx == nil || ctx.ptr == nil {
 		return errors.New(errPluginContextClosed)
 	}
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
 	userData := registerClosure(fn)
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_plugin_context_register_tool_request_intercept(
+	return callStatus(func() int32 {
+		return ffi.PluginContextRegisterToolRequestIntercept(
 			ctx.ptr,
 			cName,
-			C.int32_t(priority),
-			C._Bool(breakChain),
-			(C.NemoRelayToolSanitizeFn)(C.goToolSanitizeTrampoline),
+			int32(priority),
+			bool(breakChain),
+			(nativeCallback)(nativeGoToolSanitizeTrampoline),
 			userData,
-			(C.NemoRelayFreeFn)(C.goFreeTrampoline),
+			(nativeCallback)(nativeGoFreeTrampoline),
 		)
 	})
 }
@@ -872,17 +786,17 @@ func (ctx *PluginContext) RegisterLlmExecutionIntercept(name string, priority in
 	if ctx == nil || ctx.ptr == nil {
 		return errors.New(errPluginContextClosed)
 	}
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
 	userData := registerClosure(fn)
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_plugin_context_register_llm_execution_intercept(
+	return callStatus(func() int32 {
+		return ffi.PluginContextRegisterLlmExecutionIntercept(
 			ctx.ptr,
 			cName,
-			C.int32_t(priority),
-			(C.NemoRelayLlmExecInterceptCb)(C.goLlmExecInterceptTrampoline),
+			int32(priority),
+			(nativeCallback)(nativeGoLlmExecInterceptTrampoline),
 			userData,
-			(C.NemoRelayFreeFn)(C.goFreeTrampoline),
+			(nativeCallback)(nativeGoFreeTrampoline),
 		)
 	})
 }
@@ -896,18 +810,18 @@ func (ctx *PluginContext) RegisterLlmStreamExecutionIntercept(name string, prior
 		return errors.New("stream interceptor is nil")
 	}
 	streamFn := fn
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
 	userData := registerClosure(streamFn)
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_plugin_context_register_llm_stream_execution_intercept(
+	return callStatus(func() int32 {
+		return ffi.PluginContextRegisterLlmStreamExecutionIntercept(
 			ctx.ptr,
 			cName,
-			C.int32_t(priority),
+			int32(priority),
 			nil,
-			(C.NemoRelayLlmStreamExecInterceptCb)(C.goLlmStreamInterceptTrampoline),
+			(nativeCallback)(nativeGoLlmStreamInterceptTrampoline),
 			userData,
-			(C.NemoRelayFreeFn)(C.goFreeTrampoline),
+			(nativeCallback)(nativeGoFreeTrampoline),
 		)
 	})
 }
@@ -917,25 +831,25 @@ func (ctx *PluginContext) RegisterToolExecutionIntercept(name string, priority i
 	if ctx == nil || ctx.ptr == nil {
 		return errors.New(errPluginContextClosed)
 	}
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
+	cName := nativeCString(name)
+	defer nativeFree(unsafe.Pointer(cName))
 	userData := registerClosure(fn)
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_plugin_context_register_tool_execution_intercept(
+	return callStatus(func() int32 {
+		return ffi.PluginContextRegisterToolExecutionIntercept(
 			ctx.ptr,
 			cName,
-			C.int32_t(priority),
-			(C.NemoRelayToolExecInterceptCb)(C.goToolExecInterceptTrampoline),
+			int32(priority),
+			(nativeCallback)(nativeGoToolExecInterceptTrampoline),
 			userData,
-			(C.NemoRelayFreeFn)(C.goFreeTrampoline),
+			(nativeCallback)(nativeGoFreeTrampoline),
 		)
 	})
 }
 
-func pluginConfigCString(config PluginConfig) (*C.char, error) {
+func pluginConfigCString(config PluginConfig) (*byte, error) {
 	payload, err := jsonMarshal(config)
 	if err != nil {
 		return nil, err
 	}
-	return C.CString(string(payload)), nil
+	return nativeCString(string(payload)), nil
 }

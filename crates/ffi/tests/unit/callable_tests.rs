@@ -177,7 +177,7 @@ unsafe extern "C" fn llm_request_intercept_cb(
 unsafe extern "C" fn llm_request_null_cb(
     _user_data: *mut libc::c_void,
     _request: *const FfiLLMRequest,
-    _context: NemoRelayLlmSanitizeRequestContext,
+    _context: *const NemoRelayLlmSanitizeRequestContext,
 ) -> *mut FfiLLMRequest {
     std::ptr::null_mut()
 }
@@ -185,7 +185,7 @@ unsafe extern "C" fn llm_request_null_cb(
 unsafe extern "C" fn llm_request_alias_cb(
     _user_data: *mut libc::c_void,
     request: *const FfiLLMRequest,
-    _context: NemoRelayLlmSanitizeRequestContext,
+    _context: *const NemoRelayLlmSanitizeRequestContext,
 ) -> *mut FfiLLMRequest {
     request.cast_mut()
 }
@@ -204,7 +204,7 @@ unsafe extern "C" fn llm_conditional_cb(
 unsafe extern "C" fn json_cb(
     _user_data: *mut libc::c_void,
     json: *const c_char,
-    _context: NemoRelayLlmSanitizeResponseContext,
+    _context: *const NemoRelayLlmSanitizeResponseContext,
 ) -> *mut c_char {
     let mut value: Json =
         serde_json::from_str(unsafe { CStr::from_ptr(json) }.to_str().unwrap()).unwrap();
@@ -215,7 +215,7 @@ unsafe extern "C" fn json_cb(
 unsafe extern "C" fn json_alias_cb(
     _user_data: *mut libc::c_void,
     json: *const c_char,
-    _context: NemoRelayLlmSanitizeResponseContext,
+    _context: *const NemoRelayLlmSanitizeResponseContext,
 ) -> *mut c_char {
     json.cast_mut()
 }
@@ -223,7 +223,7 @@ unsafe extern "C" fn json_alias_cb(
 unsafe extern "C" fn invalid_json_cb(
     _user_data: *mut libc::c_void,
     _json: *const c_char,
-    _context: NemoRelayLlmSanitizeResponseContext,
+    _context: *const NemoRelayLlmSanitizeResponseContext,
 ) -> *mut c_char {
     CString::new("not-json").unwrap().into_raw()
 }
@@ -231,7 +231,7 @@ unsafe extern "C" fn invalid_json_cb(
 unsafe extern "C" fn invalid_utf8_cb(
     _user_data: *mut libc::c_void,
     _json: *const c_char,
-    _context: NemoRelayLlmSanitizeResponseContext,
+    _context: *const NemoRelayLlmSanitizeResponseContext,
 ) -> *mut c_char {
     CString::new([0xff]).unwrap().into_raw()
 }
@@ -261,7 +261,7 @@ unsafe extern "C" fn llm_exec_intercept_cb(
     _user_data: *mut libc::c_void,
     name: *const c_char,
     native_json: *const c_char,
-    _context: NemoRelayLlmExecutionContext,
+    _context: *const NemoRelayLlmExecutionContext,
     next_fn: NemoRelayLlmExecNextFn,
     next_ctx: *mut libc::c_void,
 ) -> *mut c_char {
@@ -281,7 +281,7 @@ unsafe extern "C" fn llm_exec_short_circuit_cb(
     _user_data: *mut libc::c_void,
     name: *const c_char,
     native_json: *const c_char,
-    _context: NemoRelayLlmExecutionContext,
+    _context: *const NemoRelayLlmExecutionContext,
     _next_fn: NemoRelayLlmExecNextFn,
     _next_ctx: *mut libc::c_void,
 ) -> *mut c_char {
@@ -338,10 +338,11 @@ unsafe extern "C" fn llm_exec_codec_context_cb(
     _user_data: *mut libc::c_void,
     name: *const c_char,
     native_json: *const c_char,
-    context: NemoRelayLlmExecutionContext,
+    context: *const NemoRelayLlmExecutionContext,
     next_fn: NemoRelayLlmExecNextFn,
     next_ctx: *mut libc::c_void,
 ) -> *mut c_char {
+    let context = unsafe { &*context };
     let kind = context.request_codec.codec_kind;
     let expected_name = match kind {
         NemoRelayLlmSanitizeCodecKind::None => "ffi-none",

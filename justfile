@@ -1818,8 +1818,7 @@ test-go:
 
     target="release"
     flag="--release"
-    go_test_cmd=(go test -v)
-    go_ldflags=()
+    go_test_cmd=(go test -v -count=1)
     if is_true "{{ ci }}"; then
         target="debug"
         flag=""
@@ -1827,36 +1826,23 @@ test-go:
     coverage_out=""
     junit_out=""
     lib_dir="$NEMO_RELAY_REPO_ROOT/target/$target"
-    host_os="$(uname -s 2>/dev/null || true)"
-    is_windows=false
-    case "${RUNNER_OS:-}:${OSTYPE:-}:$host_os" in
-        Windows:*|*:msys*:*|*:win32*:*|*:*:MINGW*|*:*:MSYS*|*:*:CYGWIN*)
-            is_windows=true
-            ;;
-    esac
     cd "$NEMO_RELAY_REPO_ROOT"
     export NEMO_RELAY_TEST_SKIP_IMPLICIT_CONFIG=1
     cargo build $flag -p nemo-relay-ffi --features __skip-implicit-config
     prepare_test_plugin_fixtures
 
-    if [[ "$is_windows" == true ]]; then
-        export CC=clang
-        export CXX=clang++
-        # Go's Windows linker checks -extldflags before deciding whether to
-        # inject a GNU linker script; CGO_LDFLAGS is too late for that check.
-        go_ldflags+=(-extldflags=-fuse-ld=lld)
-        if command -v cygpath >/dev/null 2>&1; then
-            export PATH="$(cygpath -u "$lib_dir"):$PATH"
-        else
-            export PATH="$lib_dir:$PATH"
-        fi
-    fi
-    if [[ "$OSTYPE" == "darwin"* ]]; then
-        export CGO_LDFLAGS="-Wl,-w ${CGO_LDFLAGS:-}"
-    fi
-    export CGO_LDFLAGS="-L$lib_dir ${CGO_LDFLAGS:-}"
-    export LD_LIBRARY_PATH="$lib_dir${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
-    export DYLD_LIBRARY_PATH="$lib_dir${DYLD_LIBRARY_PATH:+:${DYLD_LIBRARY_PATH}}"
+    case "${RUNNER_OS:-}:$(uname -s)" in
+        Windows:*|*:MINGW*|*:MSYS*|*:CYGWIN*)
+            ffi_library="$lib_dir/nemo_relay_ffi.dll"
+            if command -v cygpath >/dev/null 2>&1; then
+                ffi_library="$(cygpath -m "$ffi_library")"
+            fi
+            ;;
+        *:Darwin) ffi_library="$lib_dir/libnemo_relay_ffi.dylib" ;;
+        *) ffi_library="$lib_dir/libnemo_relay_ffi.so" ;;
+    esac
+    export NEMO_RELAY_FFI_LIBRARY="$ffi_library"
+    export CGO_ENABLED=0
     if is_true "{{ ci }}"; then
         coverage_out="$(prepare_artifact go-coverage.xml)"
         junit_out="$(prepare_artifact go-junit.xml)"
@@ -1864,18 +1850,9 @@ test-go:
         # its delegated implementation so those calls are represented once the
         # per-package profiles are merged.
         go_test_cmd+=(-coverprofile=coverage.out -coverpkg=./...)
-        if [[ "$is_windows" == true ]]; then
-            go_ldflags+=(-w)
-        fi
         go install github.com/jstemmer/go-junit-report/v2@latest
         go install github.com/boumenot/gocover-cobertura@latest
         prepend_go_bin_to_path
-    fi
-    if [[ "$is_windows" == true ]]; then
-        echo "Go Windows linker: RUNNER_OS=${RUNNER_OS:-} OSTYPE=${OSTYPE:-} uname=$host_os CC=$CC CXX=$CXX ldflags=${go_ldflags[*]:-}"
-    fi
-    if [[ ${#go_ldflags[@]} -gt 0 ]]; then
-        go_test_cmd+=("-ldflags=${go_ldflags[*]}")
     fi
     go_test_cmd+=(./...)
     cd "$NEMO_RELAY_REPO_ROOT/go/nemo_relay"

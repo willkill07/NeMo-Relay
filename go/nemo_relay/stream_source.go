@@ -3,27 +3,6 @@
 
 package nemo_relay
 
-/*
-#include <stdint.h>
-#include <stdlib.h>
-typedef struct FfiLlmStreamSource FfiLlmStreamSource;
-typedef int32_t (*NemoRelayStreamReadFn)(void*, char**);
-typedef void (*NemoRelayStreamCancelFn)(void*);
-typedef int32_t (*NemoRelayStreamCloseFn)(void*);
-typedef void (*NemoRelayFreeFn)(void*);
-extern FfiLlmStreamSource* nemo_relay_stream_source_create(NemoRelayStreamReadFn, NemoRelayStreamCancelFn, NemoRelayStreamCloseFn, void*, NemoRelayFreeFn);
-extern int32_t nemo_relay_stream_source_next(const FfiLlmStreamSource*, char**);
-extern void nemo_relay_stream_source_cancel(const FfiLlmStreamSource*);
-extern int32_t nemo_relay_stream_source_close(const FfiLlmStreamSource*);
-extern void nemo_relay_stream_source_free(FfiLlmStreamSource*);
-extern void nemo_relay_string_free(char*);
-extern int32_t goSourceReadTrampoline(void*, char**);
-extern void goSourceCancelTrampoline(void*);
-extern int32_t goSourceCloseTrampoline(void*);
-extern void goSourceFreeTrampoline(void*);
-*/
-import "C"
-
 import (
 	"context"
 	"encoding/json"
@@ -104,7 +83,7 @@ type foreignSourceState struct {
 	err    error
 }
 
-func foreignStreamSource(source LLMStreamSource, ctx context.Context, owner *streamSources) (*C.FfiLlmStreamSource, error) {
+func foreignStreamSource(source LLMStreamSource, ctx context.Context, owner *streamSources) (*nativeFfiLlmStreamSource, error) {
 	if source == nil {
 		return nil, errors.New("stream source is nil")
 	}
@@ -122,8 +101,8 @@ func foreignStreamSource(source LLMStreamSource, ctx context.Context, owner *str
 		owner.add(state)
 		token = registerClosure(weak.Make(state))
 	}
-	ptr, err := callPointer(func() *C.FfiLlmStreamSource {
-		return C.nemo_relay_stream_source_create(C.NemoRelayStreamReadFn(C.goSourceReadTrampoline), C.NemoRelayStreamCancelFn(C.goSourceCancelTrampoline), C.NemoRelayStreamCloseFn(C.goSourceCloseTrampoline), token, C.NemoRelayFreeFn(C.goSourceFreeTrampoline))
+	ptr, err := callPointer(func() *nativeFfiLlmStreamSource {
+		return ffi.StreamSourceCreate(nativeGoSourceReadTrampoline, nativeGoSourceCancelTrampoline, nativeGoSourceCloseTrampoline, token, nativeGoSourceFreeTrampoline)
 	})
 	if err != nil {
 		if owner != nil {
@@ -150,17 +129,17 @@ type nativeStreamSource struct {
 	capture *providerErrorCapture
 	cleanup runtime.Cleanup
 	mu      sync.RWMutex
-	ptr     *C.FfiLlmStreamSource
+	ptr     *nativeFfiLlmStreamSource
 	once    sync.Once
 	err     error
 }
 
-func ownedStreamSource(ptr *C.FfiLlmStreamSource, capture *providerErrorCapture) *nativeStreamSource {
+func ownedStreamSource(ptr *nativeFfiLlmStreamSource, capture *providerErrorCapture) *nativeStreamSource {
 	source := &nativeStreamSource{ptr: ptr, capture: capture}
 	source.cleanup = runtime.AddCleanup(source, releaseNativeStreamSource, ptr)
 	return source
 }
-func releaseNativeStreamSource(ptr *C.FfiLlmStreamSource) { C.nemo_relay_stream_source_free(ptr) }
+func releaseNativeStreamSource(ptr *nativeFfiLlmStreamSource) { ffi.StreamSourceFree(ptr) }
 
 func (source *nativeStreamSource) Next(ctx context.Context) (json.RawMessage, error) {
 	if ctx == nil {
@@ -174,14 +153,14 @@ func (source *nativeStreamSource) Next(ctx context.Context) (json.RawMessage, er
 	if source.ptr == nil {
 		return nil, io.EOF
 	}
-	stop := watchCancellation(ctx, func() { C.nemo_relay_stream_source_cancel(source.ptr) })
+	stop := watchCancellation(ctx, func() { ffi.StreamSourceCancel(source.ptr) })
 	defer stop()
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	var output *C.char
-	status := C.nemo_relay_stream_source_next(source.ptr, &output)
+	var output *byte
+	status := ffi.StreamSourceNext(source.ptr, &output)
 	if output != nil {
-		defer C.nemo_relay_string_free(output)
+		defer ffi.StringFree(output)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -190,7 +169,7 @@ func (source *nativeStreamSource) Next(ctx context.Context) (json.RawMessage, er
 	case 0:
 		return nil, io.EOF
 	case 1:
-		return json.RawMessage(C.GoString(output)), nil
+		return json.RawMessage(nativeGoString(output)), nil
 	default:
 		return nil, source.capture.restore(lastError())
 	}
@@ -199,15 +178,15 @@ func (source *nativeStreamSource) Close() error {
 	source.once.Do(func() {
 		source.mu.RLock()
 		if source.ptr != nil {
-			C.nemo_relay_stream_source_cancel(source.ptr)
+			ffi.StreamSourceCancel(source.ptr)
 		}
 		source.mu.RUnlock()
 		source.mu.Lock()
 		defer source.mu.Unlock()
 		if source.ptr != nil {
-			source.err = source.capture.restore(callStatus(func() C.int32_t { return C.nemo_relay_stream_source_close(source.ptr) }))
+			source.err = source.capture.restore(callStatus(func() int32 { return ffi.StreamSourceClose(source.ptr) }))
 			source.cleanup.Stop()
-			C.nemo_relay_stream_source_free(source.ptr)
+			ffi.StreamSourceFree(source.ptr)
 			source.ptr = nil
 		}
 		runtime.KeepAlive(source)
@@ -317,8 +296,7 @@ func lookupSourceState(data unsafe.Pointer) *foreignSourceState {
 	}
 }
 
-//export goSourceReadTrampoline
-func goSourceReadTrampoline(data unsafe.Pointer, output **C.char) (status C.int32_t) {
+func goSourceReadTrampoline(data unsafe.Pointer, output **byte) (status int32) {
 	defer recoverCallbackPanic("stream source read", func() { status = -1 })
 	state := lookupSourceState(data)
 	if state == nil {
@@ -346,15 +324,13 @@ func goSourceReadTrampoline(data unsafe.Pointer, output **C.char) (status C.int3
 	return 1
 }
 
-//export goSourceCancelTrampoline
 func goSourceCancelTrampoline(data unsafe.Pointer) {
 	if state := lookupSourceState(data); state != nil {
 		state.cancel()
 	}
 }
 
-//export goSourceCloseTrampoline
-func goSourceCloseTrampoline(data unsafe.Pointer) (status C.int32_t) {
+func goSourceCloseTrampoline(data unsafe.Pointer) (status int32) {
 	defer recoverCallbackPanic("stream source close", func() { status = 5 })
 	state := lookupSourceState(data)
 	if state == nil {
@@ -377,7 +353,6 @@ func goSourceCloseTrampoline(data unsafe.Pointer) (status C.int32_t) {
 	return 0
 }
 
-//export goSourceFreeTrampoline
 func goSourceFreeTrampoline(data unsafe.Pointer) {
 	if state := lookupSourceState(data); state != nil {
 		if owner := state.owner.Value(); owner != nil {

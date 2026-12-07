@@ -4,8 +4,8 @@
 //! C FFI layer for NeMo Relay.
 //!
 //! This crate exposes the NeMo Relay core runtime as a C-compatible shared library.
-//! It is consumed by the Go bindings via CGo and regenerates the committed
-//! `nemo_relay.h` header through `cbindgen` during Cargo builds. All exported
+//! The Go bindings load it through purego. Cargo builds regenerate the committed
+//! `nemo_relay.h` header through `cbindgen`. All exported
 //! symbols use the `nemo_relay_` prefix.
 //!
 //! # Middleware Pipeline

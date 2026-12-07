@@ -34,7 +34,7 @@ unsafe extern "C" fn llm_exec_intercept_null_next_cb(
     _user_data: *mut libc::c_void,
     _name: *const c_char,
     _native_json: *const c_char,
-    _context: NemoRelayLlmExecutionContext,
+    _context: *const NemoRelayLlmExecutionContext,
     next_fn: NemoRelayLlmExecNextFn,
     next_ctx: *mut libc::c_void,
 ) -> *mut c_char {
@@ -75,7 +75,7 @@ unsafe extern "C" fn llm_request_intercept_invalid_annotated_cb(
 unsafe extern "C" fn llm_request_passthrough_cb(
     _user_data: *mut libc::c_void,
     request: *const FfiLLMRequest,
-    _context: NemoRelayLlmSanitizeRequestContext,
+    _context: *const NemoRelayLlmSanitizeRequestContext,
 ) -> *mut FfiLLMRequest {
     Box::into_raw(Box::new(FfiLLMRequest(unsafe { (&*request).0.clone() })))
 }
@@ -83,8 +83,9 @@ unsafe extern "C" fn llm_request_passthrough_cb(
 unsafe extern "C" fn llm_request_codec_round_trip_cb(
     _user_data: *mut libc::c_void,
     request: *const FfiLLMRequest,
-    context: NemoRelayLlmSanitizeRequestContext,
+    context: *const NemoRelayLlmSanitizeRequestContext,
 ) -> *mut FfiLLMRequest {
+    let context = unsafe { &*context };
     assert_eq!(context.codec_kind, NemoRelayLlmSanitizeCodecKind::BuiltIn);
     assert_eq!(
         unsafe { CStr::from_ptr(context.codec_id) }
@@ -106,8 +107,9 @@ unsafe extern "C" fn llm_request_codec_round_trip_cb(
 unsafe extern "C" fn llm_response_codec_decode_cb(
     _user_data: *mut libc::c_void,
     response: *const c_char,
-    context: NemoRelayLlmSanitizeResponseContext,
+    context: *const NemoRelayLlmSanitizeResponseContext,
 ) -> *mut c_char {
+    let context = unsafe { &*context };
     assert_eq!(context.codec_kind, NemoRelayLlmSanitizeCodecKind::BuiltIn);
     let annotated =
         unsafe { nemo_relay_llm_sanitize_response_codec_decode(context.codec, response) };

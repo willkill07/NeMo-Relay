@@ -16,7 +16,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # NeMo Relay Go Binding
 
-The Go binding exposes NeMo Relay runtime APIs through CGo and the raw
+The Go binding exposes NeMo Relay runtime APIs through purego and the
 `nemo-relay-ffi` library. Use it when a Go application or integration needs the
 same scope, middleware, lifecycle event, and observability model used by the
 Rust runtime.
@@ -35,8 +35,8 @@ Use the Go binding for the following tasks:
 
 - **Use NeMo Relay from Go**: Group agent, tool, and LLM work into the same
   scope and lifecycle model as the Rust runtime.
-- **Bridge through CGo and FFI**: Consume the shared runtime through the
-  repository-maintained `nemo-relay-ffi` layer.
+- **Load the Rust runtime**: Use the repository-maintained `nemo-relay-ffi`
+  shared library with a Go build that can run with `CGO_ENABLED=0`.
 - **Observe runtime behavior**: Register subscribers for scope, tool, LLM,
   and mark events emitted by the runtime.
 - **Evaluate an experimental binding**: Use the source-first Go surface when
@@ -355,7 +355,8 @@ initialization.
 
 ## Installation
 
-Build the FFI library from a repository checkout before using the Go binding:
+Install Go 1.25 or later. Build the FFI library from the same repository revision
+as the Go binding:
 
 ```bash
 git clone https://github.com/NVIDIA/NeMo-Relay.git
@@ -371,15 +372,20 @@ go mod edit -replace github.com/NVIDIA/NeMo-Relay/go/nemo_relay=../NeMo-Relay/go
 go get github.com/NVIDIA/NeMo-Relay/go/nemo_relay
 ```
 
+Before starting your Go program, set `NEMO_RELAY_FFI_LIBRARY` to the path to the
+library for the program's OS and architecture. A release build writes the file
+under `target/release`.
+
+| Platform | Shared library | Location when the variable is unset |
+| --- | --- | --- |
+| Linux | `libnemo_relay_ffi.so` | System dynamic loader search path |
+| macOS | `libnemo_relay_ffi.dylib` | System dynamic loader search path |
+| Windows | `nemo_relay_ffi.dll` | Directory containing the Go executable |
+
 ## Getting Started
 
-Run the binding tests from the repository checkout to verify the CGo link path
-and the FFI library:
-
-```bash
-cd go/nemo_relay
-go test ./...
-```
+Run the binding tests from the repository checkout with `just test-go`. The
+recipe builds the Rust library and runs the Go tests with `CGO_ENABLED=0`.
 
 Then import the package from application code:
 

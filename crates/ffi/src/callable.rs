@@ -214,8 +214,8 @@ pub type NemoRelayLlmResponseContext = NemoRelayLlmSanitizeResponseContext;
 ///
 /// `request_codec` is always present. `response_codec` is non-null for unary
 /// execution and null for streaming execution, where Relay has no completed
-/// response to decode. Pointers reachable from this value are borrowed and
-/// valid only until the intercept callback returns.
+/// response to decode. The context and pointers reachable from it are borrowed
+/// for the duration of the intercept callback.
 #[repr(C)]
 pub struct NemoRelayLlmExecutionContext {
     /// Borrowed LLM application context JSON, or null when omitted.
@@ -232,20 +232,22 @@ pub struct NemoRelayLlmExecutionContext {
 /// second. Return null to omit the observability payload. The request is
 /// borrowed, but returning that same pointer is supported as a pass-through.
 /// Any other non-null result transfers ownership to Relay.
+/// The non-null context is borrowed for the duration of the callback.
 pub type NemoRelayLlmSanitizeRequestCb = unsafe extern "C" fn(
     user_data: *mut libc::c_void,
     request: *const FfiLLMRequest,
-    context: NemoRelayLlmSanitizeRequestContext,
+    context: *const NemoRelayLlmSanitizeRequestContext,
 ) -> *mut FfiLLMRequest;
 
 /// LLM response sanitizer. It receives response JSON first and its codec
 /// context second. Return null to omit the observability payload. The response
 /// is borrowed, but returning that same pointer is supported as a pass-through.
 /// Any other non-null result transfers ownership to Relay.
+/// The non-null context is borrowed for the duration of the callback.
 pub type NemoRelayLlmSanitizeResponseCb = unsafe extern "C" fn(
     user_data: *mut libc::c_void,
     response_json: *const c_char,
-    context: NemoRelayLlmSanitizeResponseContext,
+    context: *const NemoRelayLlmSanitizeResponseContext,
 ) -> *mut c_char;
 
 /// Callback for LLM conditional execution guardrails.
@@ -277,11 +279,12 @@ pub type NemoRelayLlmExecNextFn =
 /// Callback for LLM execution intercepts with middleware chain support.
 /// Receives the managed LLM call name, native JSON C string, execution context,
 /// plus a `next` callback and its context.
+/// The non-null context is borrowed for the duration of the callback.
 pub type NemoRelayLlmExecInterceptCb = unsafe extern "C" fn(
     user_data: *mut libc::c_void,
     name: *const c_char,
     native_json: *const c_char,
-    context: NemoRelayLlmExecutionContext,
+    context: *const NemoRelayLlmExecutionContext,
     next_fn: NemoRelayLlmExecNextFn,
     next_ctx: *mut libc::c_void,
 ) -> *mut c_char;
@@ -292,7 +295,7 @@ pub type NemoRelayOptionalLlmExecInterceptCb = Option<
         user_data: *mut libc::c_void,
         name: *const c_char,
         native_json: *const c_char,
-        context: NemoRelayLlmExecutionContext,
+        context: *const NemoRelayLlmExecutionContext,
         next_fn: NemoRelayLlmExecNextFn,
         next_ctx: *mut libc::c_void,
     ) -> *mut c_char,
@@ -733,7 +736,7 @@ pub fn wrap_llm_exec_intercept_fn(
                             ud.ptr,
                             c_name.as_ptr(),
                             c_request,
-                            ffi_context,
+                            &ffi_context,
                             llm_next_trampoline,
                             next_ctx,
                         )
@@ -779,12 +782,13 @@ pub type NemoRelayLlmStreamExecNextFn = unsafe extern "C" fn(
     -> *mut crate::api::FfiLlmStreamSource;
 /// Transform a complete stream. Return the owned continuation source or an owned
 /// replacement source. Never free or reuse a source after returning it to Relay.
+/// The non-null context is borrowed for the duration of the callback.
 pub type NemoRelayLlmStreamExecInterceptCb =
     unsafe extern "C" fn(
         user_data: *mut libc::c_void,
         name: *const c_char,
         request_json: *const c_char,
-        context: NemoRelayLlmExecutionContext,
+        context: *const NemoRelayLlmExecutionContext,
         next: NemoRelayLlmStreamExecNextFn,
         next_context: *mut libc::c_void,
     ) -> *mut crate::api::FfiLlmStreamSource;
@@ -795,7 +799,7 @@ pub type NemoRelayOptionalLlmStreamExecInterceptCb = Option<
         user_data: *mut libc::c_void,
         name: *const c_char,
         request_json: *const c_char,
-        context: NemoRelayLlmExecutionContext,
+        context: *const NemoRelayLlmExecutionContext,
         next: NemoRelayLlmStreamExecNextFn,
         next_context: *mut libc::c_void,
     ) -> *mut crate::api::FfiLlmStreamSource,
@@ -843,7 +847,7 @@ pub(crate) fn wrap_llm_stream_source_intercept_fn(
                     data.ptr,
                     name.as_ptr(),
                     request,
-                    context,
+                    &context,
                     invoke,
                     std::ptr::from_mut(&mut next).cast(),
                 )
@@ -939,7 +943,7 @@ pub fn wrap_llm_stream_exec_intercept_fn(
                                 ud.ptr,
                                 c_name.as_ptr(),
                                 c_request,
-                                ffi_context,
+                                &ffi_context,
                                 llm_stream_next_trampoline,
                                 next_ctx,
                             )
@@ -1096,7 +1100,7 @@ pub fn wrap_llm_sanitize_request_fn(
                     codec: codec.as_ref().map_or(std::ptr::null(), std::ptr::from_ref),
                 };
                 let ffi_req = Box::into_raw(Box::new(FfiLLMRequest(request)));
-                let result_ptr = unsafe { cb(ud.ptr, ffi_req, ffi_context) };
+                let result_ptr = unsafe { cb(ud.ptr, ffi_req, &ffi_context) };
                 if result_ptr.is_null() {
                     unsafe { drop(Box::from_raw(ffi_req)) };
                     return match last_error_message() {
@@ -1143,7 +1147,7 @@ pub fn wrap_llm_sanitize_response_fn(
                 codec: codec.as_ref().map_or(std::ptr::null(), std::ptr::from_ref),
             };
             let response_json = json_to_c_string(&response);
-            let result_ptr = unsafe { cb(ud.ptr, response_json, ffi_context) };
+            let result_ptr = unsafe { cb(ud.ptr, response_json, &ffi_context) };
             if result_ptr.is_null() {
                 unsafe { nemo_relay_string_free_internal(response_json) };
                 return match last_error_message() {

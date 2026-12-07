@@ -3,17 +3,6 @@
 
 package nemo_relay
 
-/*
-#include <stdint.h>
-#include <stdbool.h>
-typedef struct FfiResourceMetricsCollection FfiResourceMetricsCollection;
-extern int32_t nemo_relay_resource_metrics_collect_start(FfiResourceMetricsCollection** out_collection);
-extern int32_t nemo_relay_resource_metrics_collect_poll(FfiResourceMetricsCollection* collection, bool* out_done, char** out_json);
-extern void nemo_relay_resource_metrics_collect_free(FfiResourceMetricsCollection* collection);
-extern void nemo_relay_string_free(char* ptr);
-*/
-import "C"
-
 import (
 	"context"
 	"encoding/json"
@@ -426,13 +415,13 @@ func CollectResourceMetrics(ctx context.Context) (ResourceMetricsSnapshot, error
 	return collectResourceMetrics(ctx, startResourceMetricsCollection)
 }
 
-type resourceMetricsCollection = C.FfiResourceMetricsCollection
+type resourceMetricsCollection = nativeFfiResourceMetricsCollection
 
 func startResourceMetricsCollection() (*resourceMetricsCollection, error) {
 	var collection *resourceMetricsCollection
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	err := callStatus(func() C.int32_t { return C.nemo_relay_resource_metrics_collect_start(&collection) })
+	err := callStatus(func() int32 { return ffi.ResourceMetricsCollectStart(&collection) })
 	return collection, err
 }
 
@@ -450,29 +439,29 @@ func collectResourceMetrics(ctx context.Context, start func() (*resourceMetricsC
 	if collection == nil {
 		return ResourceMetricsSnapshot{}, fmt.Errorf("resource metrics FFI returned a null collection")
 	}
-	defer C.nemo_relay_resource_metrics_collect_free(collection)
+	defer ffi.ResourceMetricsCollectFree(collection)
 	return waitForResourceMetrics(ctx, func() (bool, []byte, error) {
-		var done C.bool
-		var out *C.char
+		var done bool
+		var out *byte
 		err := func() error {
 			runtime.LockOSThread()
 			defer runtime.UnlockOSThread()
-			return callStatus(func() C.int32_t { return C.nemo_relay_resource_metrics_collect_poll(collection, &done, &out) })
+			return callStatus(func() int32 { return ffi.ResourceMetricsCollectPoll(collection, &done, &out) })
 		}()
 		if err != nil || !bool(done) {
 			return false, nil, err
 		}
-		defer C.nemo_relay_string_free(out)
+		defer ffi.StringFree(out)
 		encoded, err := resourceMetricsJSON(out)
 		return true, encoded, err
 	})
 }
 
-func resourceMetricsJSON(out *C.char) ([]byte, error) {
+func resourceMetricsJSON(out *byte) ([]byte, error) {
 	if out == nil {
 		return nil, fmt.Errorf("resource metrics FFI returned a null snapshot")
 	}
-	return []byte(C.GoString(out)), nil
+	return []byte(nativeGoString(out)), nil
 }
 
 func waitForResourceMetrics(ctx context.Context, poll func() (bool, []byte, error)) (ResourceMetricsSnapshot, error) {

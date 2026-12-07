@@ -8,96 +8,6 @@
 
 package nemo_relay
 
-/*
-#include <stdint.h>
-#include <stdbool.h>
-#include <stdlib.h>
-
-// Forward declarations matching the FFI crate's C API.
-// These map to the opaque types in crates/ffi/src/types.rs.
-typedef struct FfiScopeHandle FfiScopeHandle;
-typedef struct FfiToolHandle FfiToolHandle;
-typedef struct FfiLLMHandle FfiLLMHandle;
-typedef struct FfiLLMRequest FfiLLMRequest;
-typedef struct FfiEvent FfiEvent;
-typedef struct FfiStream FfiStream;
-
-// Accessors — ScopeHandle
-extern char* nemo_relay_scope_handle_uuid(const FfiScopeHandle* ptr);
-extern char* nemo_relay_scope_handle_name(const FfiScopeHandle* ptr);
-extern int32_t nemo_relay_scope_handle_scope_type(const FfiScopeHandle* ptr);
-extern uint32_t nemo_relay_scope_handle_attributes(const FfiScopeHandle* ptr);
-extern char* nemo_relay_scope_handle_parent_uuid(const FfiScopeHandle* ptr);
-extern char* nemo_relay_scope_handle_data(const FfiScopeHandle* ptr);
-extern char* nemo_relay_scope_handle_metadata(const FfiScopeHandle* ptr);
-extern char* nemo_relay_scope_handle_started_at(const FfiScopeHandle* ptr);
-extern void nemo_relay_scope_handle_free(FfiScopeHandle* ptr);
-
-// Accessors — ToolHandle
-extern char* nemo_relay_tool_handle_uuid(const FfiToolHandle* ptr);
-extern char* nemo_relay_tool_handle_name(const FfiToolHandle* ptr);
-extern uint32_t nemo_relay_tool_handle_attributes(const FfiToolHandle* ptr);
-extern char* nemo_relay_tool_handle_parent_uuid(const FfiToolHandle* ptr);
-extern char* nemo_relay_tool_handle_started_at(const FfiToolHandle* ptr);
-extern char* nemo_relay_tool_handle_data(const FfiToolHandle* ptr);
-extern char* nemo_relay_tool_handle_metadata(const FfiToolHandle* ptr);
-extern char* nemo_relay_tool_handle_tool_call_id(const FfiToolHandle* ptr);
-extern void nemo_relay_tool_handle_free(FfiToolHandle* ptr);
-
-// Accessors — LLMHandle
-extern char* nemo_relay_llm_handle_uuid(const FfiLLMHandle* ptr);
-extern char* nemo_relay_llm_handle_name(const FfiLLMHandle* ptr);
-extern uint32_t nemo_relay_llm_handle_attributes(const FfiLLMHandle* ptr);
-extern char* nemo_relay_llm_handle_parent_uuid(const FfiLLMHandle* ptr);
-extern char* nemo_relay_llm_handle_started_at(const FfiLLMHandle* ptr);
-extern char* nemo_relay_llm_handle_data(const FfiLLMHandle* ptr);
-extern char* nemo_relay_llm_handle_metadata(const FfiLLMHandle* ptr);
-extern char* nemo_relay_llm_handle_model_name(const FfiLLMHandle* ptr);
-extern void nemo_relay_llm_handle_free(FfiLLMHandle* ptr);
-
-// LLMRequest
-extern FfiLLMRequest* nemo_relay_llm_request_new(const char* headers_json, const char* content_json);
-extern char* nemo_relay_llm_request_headers(const FfiLLMRequest* ptr);
-extern char* nemo_relay_llm_request_content(const FfiLLMRequest* ptr);
-extern void nemo_relay_llm_request_free(FfiLLMRequest* ptr);
-
-// Event accessors
-extern char* nemo_relay_event_uuid(const FfiEvent* ptr);
-extern char* nemo_relay_event_name(const FfiEvent* ptr);
-extern char* nemo_relay_event_kind(const FfiEvent* ptr);
-extern char* nemo_relay_event_json(const FfiEvent* ptr);
-extern char* nemo_relay_event_atof_version(const FfiEvent* ptr);
-extern char* nemo_relay_event_scope_category(const FfiEvent* ptr);
-extern char* nemo_relay_event_category(const FfiEvent* ptr);
-extern uint32_t nemo_relay_event_attributes(const FfiEvent* ptr);
-extern char* nemo_relay_event_attributes_json(const FfiEvent* ptr);
-extern char* nemo_relay_event_category_profile(const FfiEvent* ptr);
-extern char* nemo_relay_event_data(const FfiEvent* ptr);
-extern char* nemo_relay_event_data_schema(const FfiEvent* ptr);
-extern char* nemo_relay_event_metadata(const FfiEvent* ptr);
-extern char* nemo_relay_event_timestamp(const FfiEvent* ptr);
-extern char* nemo_relay_event_input(const void* ptr);
-extern char* nemo_relay_event_output(const void* ptr);
-extern char* nemo_relay_event_model_name(const void* ptr);
-extern char* nemo_relay_event_tool_call_id(const void* ptr);
-extern char* nemo_relay_event_parent_uuid(const void* ptr);
-extern char* nemo_relay_event_scope_type(const void* ptr);
-extern char* nemo_relay_event_annotated_request(const FfiEvent* ptr);
-extern char* nemo_relay_event_annotated_response(const FfiEvent* ptr);
-extern void nemo_relay_event_free(FfiEvent* ptr);
-
-// String free
-extern void nemo_relay_string_free(char* ptr);
-
-// Last error
-extern const char* nemo_relay_last_error();
-
-// Stream
-extern void nemo_relay_stream_free(FfiStream* stream);
-extern int32_t nemo_relay_stream_next(FfiStream* stream, char** out_chunk);
-*/
-import "C"
-
 import (
 	"encoding/json"
 	"fmt"
@@ -106,22 +16,22 @@ import (
 )
 
 var newLLMRequestFunc = func(headersJSON, contentJSON string) (LLMRequest, error) {
-	cHeaders := C.CString(headersJSON)
-	cContent := C.CString(contentJSON)
-	defer C.free(unsafe.Pointer(cHeaders))
-	defer C.free(unsafe.Pointer(cContent))
-	ptr, err := callPointer(func() *C.FfiLLMRequest { return C.nemo_relay_llm_request_new(cHeaders, cContent) })
+	cHeaders := nativeCString(headersJSON)
+	cContent := nativeCString(contentJSON)
+	defer nativeFree(unsafe.Pointer(cHeaders))
+	defer nativeFree(unsafe.Pointer(cContent))
+	ptr, err := callPointer(func() *nativeFfiLLMRequest { return ffi.LlmRequestNew(cHeaders, cContent) })
 	if err != nil {
 		return LLMRequest{}, err
 	}
-	defer C.nemo_relay_llm_request_free(ptr)
+	defer ffi.LlmRequestFree(ptr)
 	return llmRequestValue(ptr), nil
 }
 
-func llmRequestValue(ptr *C.FfiLLMRequest) LLMRequest {
+func llmRequestValue(ptr *nativeFfiLLMRequest) LLMRequest {
 	return LLMRequest{
-		Headers: goJSONOpt(C.nemo_relay_llm_request_headers(ptr)),
-		Content: goJSONOpt(C.nemo_relay_llm_request_content(ptr)),
+		Headers: goJSONOpt(ffi.LlmRequestHeaders(ptr)),
+		Content: goJSONOpt(ffi.LlmRequestContent(ptr)),
 	}
 }
 
@@ -205,17 +115,17 @@ const (
 // to scope metadata. The underlying C resource is freed automatically via
 // a Go runtime finalizer.
 type ScopeHandle struct {
-	ptr *C.FfiScopeHandle
+	ptr *nativeFfiScopeHandle
 }
 
-func newScopeHandle(ptr *C.FfiScopeHandle) *ScopeHandle {
+func newScopeHandle(ptr *nativeFfiScopeHandle) *ScopeHandle {
 	if ptr == nil {
 		return nil
 	}
 	h := &ScopeHandle{ptr: ptr}
 	runtime.SetFinalizer(h, func(h *ScopeHandle) {
 		if h.ptr != nil {
-			C.nemo_relay_scope_handle_free(h.ptr)
+			ffi.ScopeHandleFree(h.ptr)
 			h.ptr = nil
 		}
 	})
@@ -225,61 +135,61 @@ func newScopeHandle(ptr *C.FfiScopeHandle) *ScopeHandle {
 // UUID returns the unique identifier for this scope.
 func (h *ScopeHandle) UUID() string {
 	defer runtime.KeepAlive(h)
-	return goString(C.nemo_relay_scope_handle_uuid(h.ptr))
+	return goString(ffi.ScopeHandleUuid(h.ptr))
 }
 
 // Name returns the human-readable name of this scope.
 func (h *ScopeHandle) Name() string {
 	defer runtime.KeepAlive(h)
-	return goString(C.nemo_relay_scope_handle_name(h.ptr))
+	return goString(ffi.ScopeHandleName(h.ptr))
 }
 
 // Type returns the ScopeType of this scope.
 func (h *ScopeHandle) Type() ScopeType {
 	defer runtime.KeepAlive(h)
-	return ScopeType(C.nemo_relay_scope_handle_scope_type(h.ptr))
+	return ScopeType(ffi.ScopeHandleScopeType(h.ptr))
 }
 
 // Attributes returns the attribute bitflags for this scope.
 func (h *ScopeHandle) Attributes() uint32 {
 	defer runtime.KeepAlive(h)
-	return uint32(C.nemo_relay_scope_handle_attributes(h.ptr))
+	return uint32(ffi.ScopeHandleAttributes(h.ptr))
 }
 
 // ParentUUID returns the UUID of the parent scope, or an empty string if this
 // is a root scope.
 func (h *ScopeHandle) ParentUUID() string {
 	defer runtime.KeepAlive(h)
-	return goStringOpt(C.nemo_relay_scope_handle_parent_uuid(h.ptr))
+	return goStringOpt(ffi.ScopeHandleParentUuid(h.ptr))
 }
 
 // Data returns the optional data JSON payload attached to this scope.
 func (h *ScopeHandle) Data() json.RawMessage {
 	defer runtime.KeepAlive(h)
-	return goJSONOpt(C.nemo_relay_scope_handle_data(h.ptr))
+	return goJSONOpt(ffi.ScopeHandleData(h.ptr))
 }
 
 // Metadata returns the optional metadata JSON payload attached to this scope.
 func (h *ScopeHandle) Metadata() json.RawMessage {
 	defer runtime.KeepAlive(h)
-	return goJSONOpt(C.nemo_relay_scope_handle_metadata(h.ptr))
+	return goJSONOpt(ffi.ScopeHandleMetadata(h.ptr))
 }
 
 // ToolHandle wraps an opaque C pointer to a tool call handle. It is returned
 // by ToolCall and used to end the call with ToolCallEnd. The underlying C
 // resource is freed automatically via a Go runtime finalizer.
 type ToolHandle struct {
-	ptr *C.FfiToolHandle
+	ptr *nativeFfiToolHandle
 }
 
-func newToolHandle(ptr *C.FfiToolHandle) *ToolHandle {
+func newToolHandle(ptr *nativeFfiToolHandle) *ToolHandle {
 	if ptr == nil {
 		return nil
 	}
 	h := &ToolHandle{ptr: ptr}
 	runtime.SetFinalizer(h, func(h *ToolHandle) {
 		if h.ptr != nil {
-			C.nemo_relay_tool_handle_free(h.ptr)
+			ffi.ToolHandleFree(h.ptr)
 			h.ptr = nil
 		}
 	})
@@ -289,42 +199,42 @@ func newToolHandle(ptr *C.FfiToolHandle) *ToolHandle {
 // UUID returns the unique identifier for this tool call.
 func (h *ToolHandle) UUID() string {
 	defer runtime.KeepAlive(h)
-	return goString(C.nemo_relay_tool_handle_uuid(h.ptr))
+	return goString(ffi.ToolHandleUuid(h.ptr))
 }
 
 // Name returns the name of the tool being called.
 func (h *ToolHandle) Name() string {
 	defer runtime.KeepAlive(h)
-	return goString(C.nemo_relay_tool_handle_name(h.ptr))
+	return goString(ffi.ToolHandleName(h.ptr))
 }
 
 // Attributes returns the attribute bitflags for this tool call.
 func (h *ToolHandle) Attributes() uint32 {
 	defer runtime.KeepAlive(h)
-	return uint32(C.nemo_relay_tool_handle_attributes(h.ptr))
+	return uint32(ffi.ToolHandleAttributes(h.ptr))
 }
 
 // ParentUUID returns the UUID of the parent scope for this tool call.
 func (h *ToolHandle) ParentUUID() string {
 	defer runtime.KeepAlive(h)
-	return goStringOpt(C.nemo_relay_tool_handle_parent_uuid(h.ptr))
+	return goStringOpt(ffi.ToolHandleParentUuid(h.ptr))
 }
 
 // LLMHandle wraps an opaque C pointer to an LLM call handle. It is returned
 // by LlmCall and used to end the call with LlmCallEnd. The underlying C
 // resource is freed automatically via a Go runtime finalizer.
 type LLMHandle struct {
-	ptr *C.FfiLLMHandle
+	ptr *nativeFfiLLMHandle
 }
 
-func newLLMHandle(ptr *C.FfiLLMHandle) *LLMHandle {
+func newLLMHandle(ptr *nativeFfiLLMHandle) *LLMHandle {
 	if ptr == nil {
 		return nil
 	}
 	h := &LLMHandle{ptr: ptr}
 	runtime.SetFinalizer(h, func(h *LLMHandle) {
 		if h.ptr != nil {
-			C.nemo_relay_llm_handle_free(h.ptr)
+			ffi.LlmHandleFree(h.ptr)
 			h.ptr = nil
 		}
 	})
@@ -334,25 +244,25 @@ func newLLMHandle(ptr *C.FfiLLMHandle) *LLMHandle {
 // UUID returns the unique identifier for this LLM call.
 func (h *LLMHandle) UUID() string {
 	defer runtime.KeepAlive(h)
-	return goString(C.nemo_relay_llm_handle_uuid(h.ptr))
+	return goString(ffi.LlmHandleUuid(h.ptr))
 }
 
 // Name returns the name of the LLM being called.
 func (h *LLMHandle) Name() string {
 	defer runtime.KeepAlive(h)
-	return goString(C.nemo_relay_llm_handle_name(h.ptr))
+	return goString(ffi.LlmHandleName(h.ptr))
 }
 
 // Attributes returns the attribute bitflags for this LLM call.
 func (h *LLMHandle) Attributes() uint32 {
 	defer runtime.KeepAlive(h)
-	return uint32(C.nemo_relay_llm_handle_attributes(h.ptr))
+	return uint32(ffi.LlmHandleAttributes(h.ptr))
 }
 
 // ParentUUID returns the UUID of the parent scope for this LLM call.
 func (h *LLMHandle) ParentUUID() string {
 	defer runtime.KeepAlive(h)
-	return goStringOpt(C.nemo_relay_llm_handle_parent_uuid(h.ptr))
+	return goStringOpt(ffi.LlmHandleParentUuid(h.ptr))
 }
 
 // LLMRequest is the typed request used by lifecycle calls, codecs, and middleware.
@@ -430,7 +340,7 @@ type Event interface {
 }
 
 type eventBase struct {
-	ptr      *C.FfiEvent
+	ptr      *nativeFfiEvent
 	snapshot *eventSnapshot
 }
 
@@ -463,136 +373,136 @@ func (e eventBase) UUID() string {
 	if e.snapshot != nil {
 		return e.snapshot.uuid
 	}
-	return goString(C.nemo_relay_event_uuid(e.ptr))
+	return goString(ffi.EventUuid(e.ptr))
 }
 
 func (e eventBase) Name() string {
 	if e.snapshot != nil {
 		return e.snapshot.name
 	}
-	return goStringOpt(C.nemo_relay_event_name(e.ptr))
+	return goStringOpt(ffi.EventName(e.ptr))
 }
 
 func (e eventBase) Kind() string {
 	if e.snapshot != nil {
 		return e.snapshot.kind
 	}
-	return goStringOpt(C.nemo_relay_event_kind(e.ptr))
+	return goStringOpt(ffi.EventKind(e.ptr))
 }
 func (e eventBase) ATOFVersion() string {
 	if e.snapshot != nil {
 		return e.snapshot.atofVersion
 	}
-	return goStringOpt(C.nemo_relay_event_atof_version(e.ptr))
+	return goStringOpt(ffi.EventAtofVersion(e.ptr))
 }
 func (e eventBase) ScopeCategory() string {
 	if e.snapshot != nil {
 		return e.snapshot.scopeCategory
 	}
-	return goStringOpt(C.nemo_relay_event_scope_category(e.ptr))
+	return goStringOpt(ffi.EventScopeCategory(e.ptr))
 }
 func (e eventBase) Category() string {
 	if e.snapshot != nil {
 		return e.snapshot.category
 	}
-	return goStringOpt(C.nemo_relay_event_category(e.ptr))
+	return goStringOpt(ffi.EventCategory(e.ptr))
 }
 
 func (e eventBase) ScopeType() string {
 	if e.snapshot != nil {
 		return e.snapshot.scopeType
 	}
-	return goStringOpt((*C.char)(C.nemo_relay_event_scope_type(unsafe.Pointer(e.ptr))))
+	return goStringOpt((*byte)(ffi.EventScopeType(unsafe.Pointer(e.ptr))))
 }
 func (e eventBase) Attributes() uint32 {
 	if e.snapshot != nil {
 		return e.snapshot.attributes
 	}
-	return uint32(C.nemo_relay_event_attributes(e.ptr))
+	return uint32(ffi.EventAttributes(e.ptr))
 }
 func (e eventBase) AttributesJSON() json.RawMessage {
 	if e.snapshot != nil {
 		return cloneJSON(e.snapshot.attributesJSON)
 	}
-	return goJSONOpt(C.nemo_relay_event_attributes_json(e.ptr))
+	return goJSONOpt(ffi.EventAttributesJson(e.ptr))
 }
 func (e eventBase) CategoryProfile() json.RawMessage {
 	if e.snapshot != nil {
 		return cloneJSON(e.snapshot.categoryProfile)
 	}
-	return goJSONOpt(C.nemo_relay_event_category_profile(e.ptr))
+	return goJSONOpt(ffi.EventCategoryProfile(e.ptr))
 }
 func (e eventBase) Data() json.RawMessage {
 	if e.snapshot != nil {
 		return cloneJSON(e.snapshot.data)
 	}
-	return goJSONOpt(C.nemo_relay_event_data(e.ptr))
+	return goJSONOpt(ffi.EventData(e.ptr))
 }
 func (e eventBase) DataSchema() json.RawMessage {
 	if e.snapshot != nil {
 		return cloneJSON(e.snapshot.dataSchema)
 	}
-	return goJSONOpt(C.nemo_relay_event_data_schema(e.ptr))
+	return goJSONOpt(ffi.EventDataSchema(e.ptr))
 }
 func (e eventBase) Metadata() json.RawMessage {
 	if e.snapshot != nil {
 		return cloneJSON(e.snapshot.metadata)
 	}
-	return goJSONOpt(C.nemo_relay_event_metadata(e.ptr))
+	return goJSONOpt(ffi.EventMetadata(e.ptr))
 }
 func (e eventBase) Timestamp() string {
 	if e.snapshot != nil {
 		return e.snapshot.timestamp
 	}
-	return goString(C.nemo_relay_event_timestamp(e.ptr))
+	return goString(ffi.EventTimestamp(e.ptr))
 }
 func (e eventBase) Input() json.RawMessage {
 	if e.snapshot != nil {
 		return cloneJSON(e.snapshot.input)
 	}
-	return goJSONOpt((*C.char)(C.nemo_relay_event_input(unsafe.Pointer(e.ptr))))
+	return goJSONOpt((*byte)(ffi.EventInput(unsafe.Pointer(e.ptr))))
 }
 func (e eventBase) Output() json.RawMessage {
 	if e.snapshot != nil {
 		return cloneJSON(e.snapshot.output)
 	}
-	return goJSONOpt((*C.char)(C.nemo_relay_event_output(unsafe.Pointer(e.ptr))))
+	return goJSONOpt((*byte)(ffi.EventOutput(unsafe.Pointer(e.ptr))))
 }
 func (e eventBase) ModelName() string {
 	if e.snapshot != nil {
 		return e.snapshot.modelName
 	}
-	return goStringOpt((*C.char)(C.nemo_relay_event_model_name(unsafe.Pointer(e.ptr))))
+	return goStringOpt((*byte)(ffi.EventModelName(unsafe.Pointer(e.ptr))))
 }
 func (e eventBase) ToolCallID() string {
 	if e.snapshot != nil {
 		return e.snapshot.toolCallID
 	}
-	return goStringOpt((*C.char)(C.nemo_relay_event_tool_call_id(unsafe.Pointer(e.ptr))))
+	return goStringOpt((*byte)(ffi.EventToolCallId(unsafe.Pointer(e.ptr))))
 }
 func (e eventBase) ParentUUID() string {
 	if e.snapshot != nil {
 		return e.snapshot.parentUUID
 	}
-	return goStringOpt((*C.char)(C.nemo_relay_event_parent_uuid(unsafe.Pointer(e.ptr))))
+	return goStringOpt((*byte)(ffi.EventParentUuid(unsafe.Pointer(e.ptr))))
 }
 func (e eventBase) AnnotatedRequest() json.RawMessage {
 	if e.snapshot != nil {
 		return cloneJSON(e.snapshot.annotatedRequest)
 	}
-	return goJSONOpt(C.nemo_relay_event_annotated_request(e.ptr))
+	return goJSONOpt(ffi.EventAnnotatedRequest(e.ptr))
 }
 func (e eventBase) AnnotatedResponse() json.RawMessage {
 	if e.snapshot != nil {
 		return cloneJSON(e.snapshot.annotatedResponse)
 	}
-	return goJSONOpt(C.nemo_relay_event_annotated_response(e.ptr))
+	return goJSONOpt(ffi.EventAnnotatedResponse(e.ptr))
 }
 func (e eventBase) JSON() json.RawMessage {
 	if e.snapshot != nil {
 		return cloneJSON(e.snapshot.eventJSON)
 	}
-	return goJSONOpt(C.nemo_relay_event_json(e.ptr))
+	return goJSONOpt(ffi.EventJson(e.ptr))
 }
 func (e eventBase) MarshalJSON() ([]byte, error) {
 	raw := e.JSON()
@@ -608,31 +518,31 @@ type ScopeEvent struct{ eventBase }
 // MarkEvent is the typed wrapper for a point-in-time mark event.
 type MarkEvent struct{ eventBase }
 
-func newEvent(ptr *C.FfiEvent) Event {
+func newEvent(ptr *nativeFfiEvent) Event {
 	base := eventBase{
 		snapshot: &eventSnapshot{
-			kind:              goStringOpt(C.nemo_relay_event_kind(ptr)),
-			atofVersion:       goStringOpt(C.nemo_relay_event_atof_version(ptr)),
-			scopeCategory:     goStringOpt(C.nemo_relay_event_scope_category(ptr)),
-			category:          goStringOpt(C.nemo_relay_event_category(ptr)),
-			uuid:              goString(C.nemo_relay_event_uuid(ptr)),
-			name:              goStringOpt(C.nemo_relay_event_name(ptr)),
-			parentUUID:        goStringOpt((*C.char)(C.nemo_relay_event_parent_uuid(unsafe.Pointer(ptr)))),
-			scopeType:         goStringOpt((*C.char)(C.nemo_relay_event_scope_type(unsafe.Pointer(ptr)))),
-			attributes:        uint32(C.nemo_relay_event_attributes(ptr)),
-			attributesJSON:    goJSONOpt(C.nemo_relay_event_attributes_json(ptr)),
-			categoryProfile:   goJSONOpt(C.nemo_relay_event_category_profile(ptr)),
-			data:              goJSONOpt(C.nemo_relay_event_data(ptr)),
-			dataSchema:        goJSONOpt(C.nemo_relay_event_data_schema(ptr)),
-			metadata:          goJSONOpt(C.nemo_relay_event_metadata(ptr)),
-			timestamp:         goString(C.nemo_relay_event_timestamp(ptr)),
-			input:             goJSONOpt((*C.char)(C.nemo_relay_event_input(unsafe.Pointer(ptr)))),
-			output:            goJSONOpt((*C.char)(C.nemo_relay_event_output(unsafe.Pointer(ptr)))),
-			modelName:         goStringOpt((*C.char)(C.nemo_relay_event_model_name(unsafe.Pointer(ptr)))),
-			toolCallID:        goStringOpt((*C.char)(C.nemo_relay_event_tool_call_id(unsafe.Pointer(ptr)))),
-			annotatedRequest:  goJSONOpt(C.nemo_relay_event_annotated_request(ptr)),
-			annotatedResponse: goJSONOpt(C.nemo_relay_event_annotated_response(ptr)),
-			eventJSON:         goJSONOpt(C.nemo_relay_event_json(ptr)),
+			kind:              goStringOpt(ffi.EventKind(ptr)),
+			atofVersion:       goStringOpt(ffi.EventAtofVersion(ptr)),
+			scopeCategory:     goStringOpt(ffi.EventScopeCategory(ptr)),
+			category:          goStringOpt(ffi.EventCategory(ptr)),
+			uuid:              goString(ffi.EventUuid(ptr)),
+			name:              goStringOpt(ffi.EventName(ptr)),
+			parentUUID:        goStringOpt((*byte)(ffi.EventParentUuid(unsafe.Pointer(ptr)))),
+			scopeType:         goStringOpt((*byte)(ffi.EventScopeType(unsafe.Pointer(ptr)))),
+			attributes:        uint32(ffi.EventAttributes(ptr)),
+			attributesJSON:    goJSONOpt(ffi.EventAttributesJson(ptr)),
+			categoryProfile:   goJSONOpt(ffi.EventCategoryProfile(ptr)),
+			data:              goJSONOpt(ffi.EventData(ptr)),
+			dataSchema:        goJSONOpt(ffi.EventDataSchema(ptr)),
+			metadata:          goJSONOpt(ffi.EventMetadata(ptr)),
+			timestamp:         goString(ffi.EventTimestamp(ptr)),
+			input:             goJSONOpt((*byte)(ffi.EventInput(unsafe.Pointer(ptr)))),
+			output:            goJSONOpt((*byte)(ffi.EventOutput(unsafe.Pointer(ptr)))),
+			modelName:         goStringOpt((*byte)(ffi.EventModelName(unsafe.Pointer(ptr)))),
+			toolCallID:        goStringOpt((*byte)(ffi.EventToolCallId(unsafe.Pointer(ptr)))),
+			annotatedRequest:  goJSONOpt(ffi.EventAnnotatedRequest(ptr)),
+			annotatedResponse: goJSONOpt(ffi.EventAnnotatedResponse(ptr)),
+			eventJSON:         goJSONOpt(ffi.EventJson(ptr)),
 		},
 	}
 	switch base.Kind() {
@@ -648,27 +558,27 @@ func newEvent(ptr *C.FfiEvent) Event {
 // ---------------------------------------------------------------------------
 
 // goString converts a library-owned C string to Go string and frees it.
-func goString(cstr *C.char) string {
+func goString(cstr *byte) string {
 	if cstr == nil {
 		return ""
 	}
-	s := C.GoString(cstr)
-	C.nemo_relay_string_free(cstr)
+	s := nativeGoString(cstr)
+	ffi.StringFree(cstr)
 	return s
 }
 
 // goStringOpt converts a possibly-null C string; returns "" for null.
-func goStringOpt(cstr *C.char) string {
+func goStringOpt(cstr *byte) string {
 	return goString(cstr)
 }
 
 // goJSONOpt converts a possibly-null JSON C string to json.RawMessage.
-func goJSONOpt(cstr *C.char) json.RawMessage {
+func goJSONOpt(cstr *byte) json.RawMessage {
 	if cstr == nil {
 		return nil
 	}
-	s := C.GoString(cstr)
-	C.nemo_relay_string_free(cstr)
+	s := nativeGoString(cstr)
+	ffi.StringFree(cstr)
 	return json.RawMessage(s)
 }
 
@@ -682,53 +592,53 @@ func cloneJSON(raw json.RawMessage) json.RawMessage {
 // StartedAt returns the start time as an RFC 3339 string.
 func (h *ScopeHandle) StartedAt() string {
 	defer runtime.KeepAlive(h)
-	return goStringOpt(C.nemo_relay_scope_handle_started_at(h.ptr))
+	return goStringOpt(ffi.ScopeHandleStartedAt(h.ptr))
 }
 
 // StartedAt returns the start time as an RFC 3339 string.
 func (h *ToolHandle) StartedAt() string {
 	defer runtime.KeepAlive(h)
-	return goStringOpt(C.nemo_relay_tool_handle_started_at(h.ptr))
+	return goStringOpt(ffi.ToolHandleStartedAt(h.ptr))
 }
 
 // Data returns the optional data JSON, or nil if absent.
 func (h *ToolHandle) Data() json.RawMessage {
 	defer runtime.KeepAlive(h)
-	return goJSONOpt(C.nemo_relay_tool_handle_data(h.ptr))
+	return goJSONOpt(ffi.ToolHandleData(h.ptr))
 }
 
 // Metadata returns the optional metadata JSON, or nil if absent.
 func (h *ToolHandle) Metadata() json.RawMessage {
 	defer runtime.KeepAlive(h)
-	return goJSONOpt(C.nemo_relay_tool_handle_metadata(h.ptr))
+	return goJSONOpt(ffi.ToolHandleMetadata(h.ptr))
 }
 
 // ToolCallID returns the tool call ID, or an empty string if absent.
 func (h *ToolHandle) ToolCallID() string {
 	defer runtime.KeepAlive(h)
-	return goStringOpt(C.nemo_relay_tool_handle_tool_call_id(h.ptr))
+	return goStringOpt(ffi.ToolHandleToolCallId(h.ptr))
 }
 
 // StartedAt returns the start time as an RFC 3339 string.
 func (h *LLMHandle) StartedAt() string {
 	defer runtime.KeepAlive(h)
-	return goStringOpt(C.nemo_relay_llm_handle_started_at(h.ptr))
+	return goStringOpt(ffi.LlmHandleStartedAt(h.ptr))
 }
 
 // Data returns the optional data JSON, or nil if absent.
 func (h *LLMHandle) Data() json.RawMessage {
 	defer runtime.KeepAlive(h)
-	return goJSONOpt(C.nemo_relay_llm_handle_data(h.ptr))
+	return goJSONOpt(ffi.LlmHandleData(h.ptr))
 }
 
 // Metadata returns the optional metadata JSON, or nil if absent.
 func (h *LLMHandle) Metadata() json.RawMessage {
 	defer runtime.KeepAlive(h)
-	return goJSONOpt(C.nemo_relay_llm_handle_metadata(h.ptr))
+	return goJSONOpt(ffi.LlmHandleMetadata(h.ptr))
 }
 
 // ModelName returns the model name, or an empty string if absent.
 func (h *LLMHandle) ModelName() string {
 	defer runtime.KeepAlive(h)
-	return goStringOpt(C.nemo_relay_llm_handle_model_name(h.ptr))
+	return goStringOpt(ffi.LlmHandleModelName(h.ptr))
 }

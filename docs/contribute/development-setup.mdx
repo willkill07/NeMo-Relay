@@ -29,7 +29,7 @@ Install these tools before you start:
 - Python 3.11.5 or newer
 - `uv`
 - `just`
-- Go 1.24 or newer
+- Go 1.25 or newer
 - Node.js LTS
 - `cargo-nextest` 0.9.133
 - `cargo-deny`
@@ -59,9 +59,7 @@ just build-node
 Validate the source builds for the experimental bindings when you touch them:
 
 ```bash
-cd go/nemo_relay
-CGO_LDFLAGS="-L../../target/release" LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}../../target/release" go test -v ./...
-cd ../..
+just test-go
 
 ```
 

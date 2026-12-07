@@ -3,14 +3,6 @@
 
 package nemo_relay
 
-/*
-#include <stdint.h>
-#include <stdlib.h>
-extern int32_t nemo_relay_inspect_llm_content_json(uint32_t source, const char *input, uint32_t selection, int64_t index, char **out);
-extern void nemo_relay_string_free(char *value);
-*/
-import "C"
-
 import (
 	"bytes"
 	"encoding/json"
@@ -200,18 +192,18 @@ func InspectLLMContent(source ContentSource, input json.RawMessage, selection Co
 	if bytes.IndexByte(input, 0) >= 0 {
 		return nil, errors.New("invalid normalized JSON: unescaped NUL byte")
 	}
-	cInput := C.CString(string(input))
-	defer C.free(unsafe.Pointer(cInput))
-	var out *C.char
-	err := callStatus(func() C.int32_t {
-		return C.nemo_relay_inspect_llm_content_json(C.uint32_t(source), cInput, C.uint32_t(selection), C.int64_t(index), &out)
+	cInput := nativeCString(string(input))
+	defer nativeFree(unsafe.Pointer(cInput))
+	var out *byte
+	err := callStatus(func() int32 {
+		return ffi.InspectLlmContentJson(uint32(source), cInput, uint32(selection), int64(index), &out)
 	})
 	if err != nil || out == nil {
 		return nil, err
 	}
-	defer C.nemo_relay_string_free(out)
+	defer ffi.StringFree(out)
 	var snapshot ContentSnapshot
-	if err := json.Unmarshal([]byte(C.GoString(out)), &snapshot); err != nil {
+	if err := json.Unmarshal([]byte(nativeGoString(out)), &snapshot); err != nil {
 		return nil, err
 	}
 	return &snapshot, nil

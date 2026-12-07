@@ -21,7 +21,7 @@ native integration or downstream language binding needs direct access to the
 shared Rust runtime contract.
 
 This surface is experimental and source-first. The repository-maintained Go
-binding consumes it through CGo.
+binding consumes it through purego.
 
 > **DO NOT TREAT AS PRODUCTION-READY:** the experimental
 > `nemo_relay_plugin_initialize` lifecycle needs a real consumer
@@ -190,7 +190,7 @@ The FFI provides these features:
 - **JSON payload contract**: Cross-language request, response, metadata, and
   event data carried as JSON.
 - **Go binding foundation**: The repository-maintained Go binding consumes
-  this ABI through CGo.
+  this ABI through purego.
 
 Middleware callbacks in the raw C ABI are synchronous. Relay invokes a
 callback on a native thread and waits for it to return. Blocking I/O and other
@@ -497,6 +497,11 @@ from source creation. This also applies on blocking workers and before the first
 read. Cleanup events keep their original parent and pass through the scope's
 event middleware.
 
+LLM request and response sanitizers and LLM execution intercepts, including
+streaming intercepts, receive a non-null context pointer. It is borrowed until
+the callback returns. The same context lifetime applies to global, scope-local,
+and plugin registrations.
+
 Optional callbacks use `NemoRelayOptional*` function-pointer types and accept
 `NULL`. Streaming execution takes ownership of all callback state when the call
 starts. This includes codec state if provider validation fails. Owned callbacks
@@ -514,7 +519,7 @@ accept `execution_context_json` immediately before `cancellation`. Pass `NULL` t
 omit context. To include context, pass a JSON object such as
 `{"data":{"review":"review-123"}}`.
 
-Execution intercepts read the borrowed `context.execution_context_json` pointer.
+Execution intercepts read the borrowed `context->execution_context_json` pointer.
 Copy its contents before the callback returns if you need to keep the data.
 
 The context accepts only one optional field, `data`, which must be an object.

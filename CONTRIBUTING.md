@@ -63,9 +63,7 @@ Validate the source builds for the experimental bindings when you touch them:
 
 ```bash
 # Go binding (requires the release FFI library)
-cd go/nemo_relay
-CGO_LDFLAGS="-L../../target/release" LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}../../target/release" go test -v ./...
-cd ../..
+just test-go
 
 ```
 
@@ -390,4 +388,4 @@ Before making significant changes, read through the documentation in
 - [Middleware](docs/about-nemo-relay/concepts/middleware.mdx) -- execution ordering and middleware behavior
 - [API Reference](docs/reference/api/index.mdx) -- public surfaces across Rust, Python, and Node.js
 
-The codebase follows a layered architecture: **Core (Rust)** provides the runtime, with bindings through **FFI (C, used by Go through CGo)**, **PyO3 (Python)**, and **NAPI (Node.js)**. Each binding mirrors the full API surface.
+The codebase follows a layered architecture: **Core (Rust)** provides the runtime, with bindings through **FFI (C ABI, loaded by Go through purego)**, **PyO3 (Python)**, and **NAPI (Node.js)**. Each binding mirrors the full API surface.

@@ -3,20 +3,6 @@
 
 package nemo_relay
 
-/*
-#include <stdlib.h>
-#include <stdint.h>
-typedef struct FfiDiagnosticsReader FfiDiagnosticsReader;
-extern int32_t nemo_relay_diagnostics_reader(FfiDiagnosticsReader** out);
-extern void nemo_relay_diagnostics_reader_free(FfiDiagnosticsReader** reader);
-extern int32_t nemo_relay_diagnostics_snapshot_json(const FfiDiagnosticsReader* reader, const char* query, char** out);
-extern int32_t nemo_relay_diagnostics_memory_json(const FfiDiagnosticsReader* reader, const char* query, char** out);
-extern int32_t nemo_relay_diagnostics_info_json(const FfiDiagnosticsReader* reader, char** out);
-extern uint32_t nemo_relay_diagnostics_query_max_bytes(void);
-extern const char* nemo_relay_last_error(void);
-extern void nemo_relay_string_free(char* value);
-*/
-import "C"
 import (
 	"encoding/json"
 	"runtime"
@@ -25,7 +11,7 @@ import (
 )
 
 func maxDiagnosticsQueryBytes() int {
-	return int(C.nemo_relay_diagnostics_query_max_bytes())
+	return int(ffi.DiagnosticsQueryMaxBytes())
 }
 
 // DiagnosticsSettings is a startup-only host service profile. A supplied profile
@@ -39,11 +25,11 @@ type DiagnosticsSettings struct {
 type DiagnosticsError struct{ Reason string }
 
 func (e *DiagnosticsError) Error() string { return e.Reason }
-func diagnosticStatus(status C.int32_t) error {
+func diagnosticStatus(status int32) error {
 	if status == 0 {
 		return nil
 	}
-	return &DiagnosticsError{Reason: C.GoString(C.nemo_relay_last_error())}
+	return &DiagnosticsError{Reason: nativeGoString(ffi.LastError())}
 }
 
 // DiagnosticsReader is a read capability with an explicit, idempotent Close.
@@ -51,15 +37,15 @@ func diagnosticStatus(status C.int32_t) error {
 type DiagnosticsReader struct{ state *diagnosticsReaderState }
 type diagnosticsReaderState struct {
 	mu  sync.Mutex
-	ptr *C.FfiDiagnosticsReader
+	ptr *nativeFfiDiagnosticsReader
 }
 
 // ReadDiagnostics obtains a capability without initializing diagnostics.
 func ReadDiagnostics() (*DiagnosticsReader, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	var ptr *C.FfiDiagnosticsReader
-	if err := diagnosticStatus(C.nemo_relay_diagnostics_reader(&ptr)); err != nil {
+	var ptr *nativeFfiDiagnosticsReader
+	if err := diagnosticStatus(ffi.DiagnosticsReader(&ptr)); err != nil {
 		return nil, err
 	}
 	state := &diagnosticsReaderState{ptr: ptr}
@@ -69,7 +55,7 @@ func ReadDiagnostics() (*DiagnosticsReader, error) {
 func (state *diagnosticsReaderState) close() {
 	state.mu.Lock()
 	defer state.mu.Unlock()
-	C.nemo_relay_diagnostics_reader_free(&state.ptr)
+	ffi.DiagnosticsReaderFree(&state.ptr)
 }
 
 // Close releases inspection authority; it does not stop the runtime service.
@@ -94,24 +80,24 @@ func (reader *DiagnosticsReader) read(query, mode string) (string, error) {
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	var out *C.char
-	var status C.int32_t
+	var out *byte
+	var status int32
 	if mode == "info" {
-		status = C.nemo_relay_diagnostics_info_json(state.ptr, &out)
+		status = ffi.DiagnosticsInfoJson(state.ptr, &out)
 	} else {
-		input := C.CString(query)
-		defer C.free(unsafe.Pointer(input))
+		input := nativeCString(query)
+		defer nativeFree(unsafe.Pointer(input))
 		if mode == "memory" {
-			status = C.nemo_relay_diagnostics_memory_json(state.ptr, input, &out)
+			status = ffi.DiagnosticsMemoryJson(state.ptr, input, &out)
 		} else {
-			status = C.nemo_relay_diagnostics_snapshot_json(state.ptr, input, &out)
+			status = ffi.DiagnosticsSnapshotJson(state.ptr, input, &out)
 		}
 	}
 	if err := diagnosticStatus(status); err != nil {
 		return "", err
 	}
-	defer C.nemo_relay_string_free(out)
-	value := C.GoString(out)
+	defer ffi.StringFree(out)
+	value := nativeGoString(out)
 	runtime.KeepAlive(state)
 	return value, nil
 }

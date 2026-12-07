@@ -179,13 +179,22 @@ codecs. Set unused optional callbacks to `NULL`. Pass
 `nemo_relay_llm_stream_call_execute`. Pass `NULL` to omit context, or
 pass a JSON object such as `{"data":{"request_id":"example"}}`.
 
+LLM request and response sanitizers and LLM execution intercepts now receive a
+pointer to a const context struct. This applies to global, scope-local, and
+plugin registrations, including streaming execution intercepts. The registration
+names are the same, so rebuild C consumers against the updated header and
+library before calling them. Read fields with `context->field` and copy any
+borrowed data you need after the callback returns.
+
 Use `nemo_relay_string_clone` to allocate strings that a callback returns
 to Relay. Relay takes ownership of transferred callback state when the call
 starts, including calls that fail validation. Use the supplied capabilities
 inside owned callbacks. Run scope changes, managed calls and stream control,
 general registration, flush, and shutdown outside those callbacks.
 
-For Go, make these updates before you rebuild.
+For Go, use Go 1.25 or later and build the matching Rust shared library. Set
+`NEMO_RELAY_FFI_LIBRARY` to its path before running the application or tests.
+Make these Go API updates before rebuilding.
 
 - Replace `LLMRequestDTO` and the old pointer-backed wrapper with
   `LLMRequest`. Read `Headers` and `Content` as fields.

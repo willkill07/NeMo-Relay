@@ -2880,7 +2880,7 @@ fn test_ffi_duplicate_registration_sweep_and_helper_callbacks() {
             ptr::null_mut(),
             intercept_name.as_ptr(),
             request.as_ptr(),
-            NemoRelayLlmExecutionContext {
+            &NemoRelayLlmExecutionContext {
                 execution_context_json: std::ptr::null(),
                 optimization_recorder: std::ptr::null(),
                 request_codec: NemoRelayLlmRequestContext {

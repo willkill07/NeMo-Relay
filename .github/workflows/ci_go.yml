@@ -100,21 +100,14 @@ jobs:
         with:
           go-version: ${{ steps.ci-config.outputs.go_version }}
           cache: true
-          # Go does not track changes in the Rust library linked through cgo.
           cache-dependency-path: |
             go/nemo_relay/go.mod
-            Cargo.toml
-            Cargo.lock
-            .cargo/config.toml
-            .github/ci-tool-versions.env
-            crates/**
+            go/nemo_relay/go.sum
 
       - name: Run Go tests with coverage
         working-directory: ${{ env.NEMO_RELAY_CI_WORKSPACE }}
         run: |
           set -e
-          # Test the freshly built Rust library even when Go build artifacts are restored.
-          go clean -testcache
           just --set ci true --set output_dir "${{ github.workspace }}" test-go
 
       - name: Upload Go coverage to Codecov

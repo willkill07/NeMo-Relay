@@ -120,3 +120,20 @@ pub unsafe extern "C" fn nemo_relay_string_free(ptr: *mut c_char) {
 #[cfg(test)]
 #[path = "../tests/coverage/convert_tests.rs"]
 mod tests;
+
+/// Allocate native memory for the Go binding, including temporary strings and
+/// opaque callback data. Free it with `nemo_relay_go_free`.
+#[unsafe(no_mangle)]
+pub extern "C" fn nemo_relay_go_alloc(size: usize) -> *mut libc::c_void {
+    unsafe { libc::malloc(size) }
+}
+
+/// Release native memory allocated by `nemo_relay_go_alloc`.
+///
+/// # Safety
+/// The argument must be null or an allocation returned by that function that
+/// has not been freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nemo_relay_go_free(ptr: *mut libc::c_void) {
+    unsafe { libc::free(ptr) };
+}

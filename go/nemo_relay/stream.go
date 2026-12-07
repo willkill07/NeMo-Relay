@@ -3,20 +3,6 @@
 
 package nemo_relay
 
-/*
-#include <stdint.h>
-#include <stdlib.h>
-
-typedef struct FfiStream FfiStream;
-
-extern int32_t nemo_relay_stream_next(FfiStream* stream, char** out_chunk);
-extern void nemo_relay_stream_cancel(FfiStream* stream);
-extern int32_t nemo_relay_stream_close(FfiStream* stream);
-extern void nemo_relay_stream_free(FfiStream* stream);
-extern void nemo_relay_string_free(char* ptr);
-*/
-import "C"
-
 import (
 	"context"
 	"encoding/json"
@@ -64,7 +50,7 @@ type LlmStream struct {
 	// SONAR_IGNORE_END
 	stopContext func() bool
 	mu          sync.Mutex
-	ptr         *C.FfiStream
+	ptr         *nativeFfiStream
 	callbacks   *streamCallbacks
 	cleanup     runtime.Cleanup
 	closed      bool
@@ -81,7 +67,7 @@ type streamCallbacks struct {
 	finalizer      FinalizerFunc
 }
 
-func newLlmStream(ptr *C.FfiStream, callbacks *streamCallbacks, cancelProvider context.CancelFunc, sources *streamSources) *LlmStream {
+func newLlmStream(ptr *nativeFfiStream, callbacks *streamCallbacks, cancelProvider context.CancelFunc, sources *streamSources) *LlmStream {
 	if ptr == nil {
 		return nil
 	}
@@ -91,7 +77,7 @@ func newLlmStream(ptr *C.FfiStream, callbacks *streamCallbacks, cancelProvider c
 }
 
 type streamCleanup struct {
-	ptr            *C.FfiStream
+	ptr            *nativeFfiStream
 	cancelProvider context.CancelFunc
 	stopContext    func() bool
 }
@@ -101,12 +87,12 @@ func releaseStream(cleanup streamCleanup) {
 		cleanup.stopContext()
 	}
 	cancelStream(cleanup.ptr, cleanup.cancelProvider)
-	C.nemo_relay_stream_free(cleanup.ptr)
+	ffi.StreamFree(cleanup.ptr)
 }
 
-func cancelStream(ptr *C.FfiStream, cancelProvider context.CancelFunc) {
+func cancelStream(ptr *nativeFfiStream, cancelProvider context.CancelFunc) {
 	// Stop native read selection before cancelling the provider's pending reads.
-	C.nemo_relay_stream_cancel(ptr)
+	ffi.StreamCancel(ptr)
 	if cancelProvider != nil {
 		cancelProvider()
 	}
@@ -141,18 +127,18 @@ func (s *LlmStream) Next() (json.RawMessage, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
-	var chunk *C.char
-	rc := C.nemo_relay_stream_next(ptr, &chunk)
+	var chunk *byte
+	rc := ffi.StreamNext(ptr, &chunk)
 	if ctx != nil && ctx.Err() != nil {
 		if chunk != nil {
-			C.nemo_relay_string_free(chunk)
+			ffi.StringFree(chunk)
 		}
 		return nil, ctx.Err()
 	}
 	switch rc {
 	case 1:
-		text := C.GoString(chunk)
-		C.nemo_relay_string_free(chunk)
+		text := nativeGoString(chunk)
+		ffi.StringFree(chunk)
 		return json.RawMessage(text), nil
 	case 0:
 		return nil, io.EOF
@@ -210,7 +196,7 @@ func (s *LlmStream) Close() error {
 	return err
 }
 
-func (s *LlmStream) closeNative(ptr *C.FfiStream) {
+func (s *LlmStream) closeNative(ptr *nativeFfiStream) {
 	s.mu.Lock()
 	for s.inFlight > 0 {
 		idle := s.idle
@@ -219,7 +205,7 @@ func (s *LlmStream) closeNative(ptr *C.FfiStream) {
 		s.mu.Lock()
 	}
 	s.mu.Unlock()
-	err := callStatus(func() C.int32_t { return C.nemo_relay_stream_close(ptr) })
+	err := callStatus(func() int32 { return ffi.StreamClose(ptr) })
 	s.mu.Lock()
 	if s.sources != nil {
 		err = s.sources.providerErrors.restore(err)
@@ -236,7 +222,7 @@ func (s *LlmStream) closeNative(ptr *C.FfiStream) {
 		stopContext()
 	}
 	s.cleanup.Stop()
-	C.nemo_relay_stream_free(ptr)
+	ffi.StreamFree(ptr)
 	runtime.KeepAlive(s)
 }
 

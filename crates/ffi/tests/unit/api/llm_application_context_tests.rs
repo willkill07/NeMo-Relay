@@ -39,10 +39,11 @@ unsafe extern "C" fn capture_context(
     data: *mut libc::c_void,
     _name: *const c_char,
     request: *const c_char,
-    context: NemoRelayLlmExecutionContext,
+    context: *const NemoRelayLlmExecutionContext,
     next: NemoRelayLlmExecNextFn,
     next_data: *mut libc::c_void,
 ) -> *mut c_char {
+    let context = unsafe { &*context };
     let probe = unsafe { &*data.cast::<Probe>() };
     probe.calls.fetch_add(1, Ordering::SeqCst);
     let value = if context.execution_context_json.is_null() {

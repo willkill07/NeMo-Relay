@@ -519,10 +519,11 @@ typedef struct NemoRelayLlmSanitizeRequestContext {
  * second. Return null to omit the observability payload. The request is
  * borrowed, but returning that same pointer is supported as a pass-through.
  * Any other non-null result transfers ownership to Relay.
+ * The non-null context is borrowed for the duration of the callback.
  */
 typedef struct FfiLLMRequest *(*NemoRelayLlmSanitizeRequestCb)(void *user_data,
                                                                const struct FfiLLMRequest *request,
-                                                               struct NemoRelayLlmSanitizeRequestContext context);
+                                                               const struct NemoRelayLlmSanitizeRequestContext *context);
 
 /**
  * Response codec context shared by LLM sanitizer and execution callbacks.
@@ -547,10 +548,11 @@ typedef struct NemoRelayLlmSanitizeResponseContext {
  * context second. Return null to omit the observability payload. The response
  * is borrowed, but returning that same pointer is supported as a pass-through.
  * Any other non-null result transfers ownership to Relay.
+ * The non-null context is borrowed for the duration of the callback.
  */
 typedef char *(*NemoRelayLlmSanitizeResponseCb)(void *user_data,
                                                 const char *response_json,
-                                                struct NemoRelayLlmSanitizeResponseContext context);
+                                                const struct NemoRelayLlmSanitizeResponseContext *context);
 
 /**
  * Callback for LLM conditional execution guardrails.
@@ -593,8 +595,8 @@ typedef struct NemoRelayLlmSanitizeResponseContext NemoRelayLlmResponseContext;
  *
  * `request_codec` is always present. `response_codec` is non-null for unary
  * execution and null for streaming execution, where Relay has no completed
- * response to decode. Pointers reachable from this value are borrowed and
- * valid only until the intercept callback returns.
+ * response to decode. The context and pointers reachable from it are borrowed
+ * for the duration of the intercept callback.
  */
 typedef struct NemoRelayLlmExecutionContext {
   /**
@@ -629,11 +631,12 @@ typedef char *(*NemoRelayLlmExecNextFn)(const char *native_json, void *next_ctx)
  * Callback for LLM execution intercepts with middleware chain support.
  * Receives the managed LLM call name, native JSON C string, execution context,
  * plus a `next` callback and its context.
+ * The non-null context is borrowed for the duration of the callback.
  */
 typedef char *(*NemoRelayLlmExecInterceptCb)(void *user_data,
                                              const char *name,
                                              const char *native_json,
-                                             struct NemoRelayLlmExecutionContext context,
+                                             const struct NemoRelayLlmExecutionContext *context,
                                              NemoRelayLlmExecNextFn next_fn,
                                              void *next_ctx);
 
@@ -643,7 +646,7 @@ typedef char *(*NemoRelayLlmExecInterceptCb)(void *user_data,
 typedef char *(*NemoRelayOptionalLlmExecInterceptCb)(void *user_data,
                                                      const char *name,
                                                      const char *native_json,
-                                                     struct NemoRelayLlmExecutionContext context,
+                                                     const struct NemoRelayLlmExecutionContext *context,
                                                      NemoRelayLlmExecNextFn next_fn,
                                                      void *next_ctx);
 
@@ -660,7 +663,7 @@ typedef struct FfiLlmStreamSource *(*NemoRelayLlmStreamExecNextFn)(const char *r
 typedef struct FfiLlmStreamSource *(*NemoRelayOptionalLlmStreamExecInterceptCb)(void *user_data,
                                                                                 const char *name,
                                                                                 const char *request_json,
-                                                                                struct NemoRelayLlmExecutionContext context,
+                                                                                const struct NemoRelayLlmExecutionContext *context,
                                                                                 NemoRelayLlmStreamExecNextFn next,
                                                                                 void *next_context);
 
@@ -3810,6 +3813,21 @@ char *nemo_relay_string_clone(const char *value);
  * undefined behavior.
  */
 void nemo_relay_string_free(char *ptr);
+
+/**
+ * Allocate native memory for the Go binding, including temporary strings and
+ * opaque callback data. Free it with `nemo_relay_go_free`.
+ */
+void *nemo_relay_go_alloc(uintptr_t size);
+
+/**
+ * Release native memory allocated by `nemo_relay_go_alloc`.
+ *
+ * # Safety
+ * The argument must be null or an allocation returned by that function that
+ * has not been freed.
+ */
+void nemo_relay_go_free(void *ptr);
 
 /**
  * Retrieve the last error message set on this thread, or null if no error

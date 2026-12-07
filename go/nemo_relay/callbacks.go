@@ -2,114 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // callbacks.go defines the Go callback type aliases used by the NeMo Relay
-// middleware and subscriber systems, and the CGo trampoline functions that
+// middleware and subscriber systems, and the native callback trampolines that
 // bridge Go closures to C function pointers.
 //
 // The trampoline mechanism works as follows: when a Go closure is registered
 // (e.g., via [RegisterToolSanitizeRequestGuardrail]), it is stored in a
 // global closure registry keyed by a monotonically increasing integer ID.
 // That ID is passed as the void* user_data parameter to the C FFI. When the
-// C side invokes the callback, the corresponding //export trampoline function
+// C side invokes the callback, the corresponding trampoline
 // is called, which looks up the closure by ID and invokes it with Go-native
 // arguments. The goFreeTrampoline is called by the C side when the callback
 // is deregistered, removing the closure from the registry.
 
 package nemo_relay
-
-/*
-#include <stdint.h>
-extern void nemo_relay_set_last_error_cause_ids(const uint64_t*, uintptr_t);
-#include <stdbool.h>
-#include <stdlib.h>
-
-typedef struct FfiScopeHandle FfiScopeHandle;
-typedef struct FfiToolHandle FfiToolHandle;
-typedef struct FfiLLMHandle FfiLLMHandle;
-typedef struct FfiLLMRequest FfiLLMRequest;
-typedef struct FfiEvent FfiEvent;
-typedef struct FfiLlmSanitizeRequestCodec FfiLlmSanitizeRequestCodec;
-typedef struct FfiLlmSanitizeResponseCodec FfiLlmSanitizeResponseCodec;
-typedef struct NemoRelayLlmSanitizeRequestContext {
-	uint32_t codec_kind;
-	const char* codec_id;
-	const FfiLlmSanitizeRequestCodec* codec;
-} NemoRelayLlmSanitizeRequestContext;
-typedef struct NemoRelayLlmSanitizeResponseContext {
-	uint32_t codec_kind;
-	const char* codec_id;
-	const FfiLlmSanitizeResponseCodec* codec;
-} NemoRelayLlmSanitizeResponseContext;
-typedef NemoRelayLlmSanitizeRequestContext NemoRelayLlmRequestContext;
-typedef NemoRelayLlmSanitizeResponseContext NemoRelayLlmResponseContext;
-typedef struct FfiLlmOptimizationRecorder FfiLlmOptimizationRecorder;
-typedef struct NemoRelayLlmExecutionContext { const char* execution_context_json;
-	NemoRelayLlmRequestContext request_codec;
-	const NemoRelayLlmResponseContext* response_codec; const FfiLlmOptimizationRecorder* optimization_recorder;
-} NemoRelayLlmExecutionContext;
-
-extern int32_t nemo_relay_llm_handle_retain_optimization_recorder(const FfiLLMHandle*, FfiLlmOptimizationRecorder**);
-extern FfiLlmOptimizationRecorder* nemo_relay_llm_optimization_recorder_retain(const FfiLlmOptimizationRecorder*);
-extern void nemo_relay_llm_optimization_recorder_free(FfiLlmOptimizationRecorder*);
-extern int32_t nemo_relay_llm_optimization_record(const FfiLlmOptimizationRecorder*, const char*, bool*);
-
-typedef struct FfiLlmStreamSource FfiLlmStreamSource;
-typedef struct FfiLlmStreamContinuation FfiLlmStreamContinuation;
-extern void* nemo_relay_stream_continuation_callback_data(const FfiLlmStreamContinuation*);
-extern FfiLlmStreamContinuation* nemo_relay_stream_continuation_retain(const FfiLlmStreamContinuation*);
-extern FfiLlmStreamSource* nemo_relay_stream_continuation_call(const FfiLlmStreamContinuation*, const char*);
-extern void nemo_relay_stream_continuation_free(FfiLlmStreamContinuation*);
-typedef FfiLlmStreamSource* (*NemoRelayLlmStreamExecCb)(void*, const char*);
-typedef FfiLlmStreamSource* (*NemoRelayLlmStreamExecNextFn)(const char*, void*);
-typedef FfiLlmStreamSource* (*NemoRelayLlmStreamExecInterceptCb)(void*, const char*, const char*, NemoRelayLlmExecutionContext, NemoRelayLlmStreamExecNextFn, void*);
-typedef void (*NemoRelayFreeFn)(void* user_data);
-typedef char* (*NemoRelayToolSanitizeFn)(void* user_data, const char* name, const char* args_json);
-typedef char* (*NemoRelayToolConditionalFn)(void* user_data, const char* name, const char* args_json);
-typedef char* (*NemoRelayToolExecFn)(void* user_data, const char* args_json);
-typedef FfiLLMRequest* (*NemoRelayLlmSanitizeRequestCb)(void* user_data, const FfiLLMRequest* request, NemoRelayLlmSanitizeRequestContext context);
-typedef char* (*NemoRelayLlmConditionalCb)(void* user_data, const FfiLLMRequest* request);
-typedef char* (*NemoRelayLlmExecFn)(void* user_data, const char* native_json);
-typedef char* (*NemoRelayLlmSanitizeResponseCb)(void* user_data, const char* response_json, NemoRelayLlmSanitizeResponseContext context);
-typedef void (*NemoRelayEventSubscriberFn)(void* user_data, const FfiEvent* event);
-typedef char* (*NemoRelayEventMetadataInjectorFn)(void* user_data, const FfiEvent* event);
-typedef char* (*NemoRelayEventSanitizeFn)(void* user_data, const FfiEvent* event, const char* fields_json);
-typedef struct FfiPluginContext FfiPluginContext;
-
-// Middleware chain next function types
-typedef char* (*NemoRelayToolExecNextFn)(const char* args_json, void* next_ctx);
-typedef char* (*NemoRelayToolExecInterceptCb)(void* user_data, const char* context_json, NemoRelayToolExecNextFn next_fn, void* next_ctx);
-typedef char* (*NemoRelayLlmExecNextFn)(const char* native_json, void* next_ctx);
-typedef char* (*NemoRelayLlmExecInterceptCb)(void* user_data, const char* name, const char* native_json, NemoRelayLlmExecutionContext context, NemoRelayLlmExecNextFn next_fn, void* next_ctx);
-
-// Helper to call the tool exec next function pointer from Go
-static inline char* callToolExecNext(NemoRelayToolExecNextFn next_fn, const char* args_json, void* next_ctx) {
-	return next_fn(args_json, next_ctx);
-}
-
-// Helper to call the LLM exec next function pointer from Go
-static inline char* callLlmExecNext(NemoRelayLlmExecNextFn next_fn, const char* native_json, void* next_ctx) {
-	return next_fn(native_json, next_ctx);
-}
-
-// LLMRequest accessors (also declared in types.go, needed here for trampolines)
-extern FfiLLMRequest* nemo_relay_llm_request_new(const char* headers_json, const char* content_json);
-extern void nemo_relay_llm_request_free(FfiLLMRequest* request);
-extern char* nemo_relay_llm_request_headers(const FfiLLMRequest* ptr);
-extern char* nemo_relay_llm_request_content(const FfiLLMRequest* ptr);
-extern void nemo_relay_string_free(char* ptr);
-extern void nemo_relay_set_last_error_message(const char* msg);
-extern char* nemo_relay_llm_sanitize_request_codec_decode(const FfiLlmSanitizeRequestCodec*, const FfiLLMRequest*);
-extern FfiLLMRequest* nemo_relay_llm_sanitize_request_codec_encode(const FfiLlmSanitizeRequestCodec*, const char*, const FfiLLMRequest*);
-extern char* nemo_relay_llm_sanitize_response_codec_decode(const FfiLlmSanitizeResponseCodec*, const char*);
-
-// Codec callback typedefs (kept for trampoline use at execute time)
-typedef char* (*NemoRelayCodecDecodeCb)(void* user_data, const FfiLLMRequest* request);
-typedef char* (*NemoRelayCodecEncodeCb)(void* user_data, const char* annotated_json, const FfiLLMRequest* original_request);
-typedef NemoRelayCodecDecodeCb NemoRelayCodecDecodeFn;
-typedef NemoRelayCodecEncodeCb NemoRelayCodecEncodeFn;
-static inline FfiLlmStreamSource* callLlmStreamNext(NemoRelayLlmStreamExecNextFn next, const char* request, void* context) { return next(request, context); }
-extern char* nemo_relay_string_clone(const char*);
-*/
-import "C"
 
 import (
 	"bytes"
@@ -137,14 +42,14 @@ var (
 	closureRegistry   = make(map[uintptr]interface{})
 	closureNextID     atomic.Uint64
 	closureTokenAlloc = func() unsafe.Pointer {
-		return C.malloc(C.size_t(unsafe.Sizeof(uintptr(0))))
+		return nativeMalloc(uintptr(unsafe.Sizeof(uintptr(0))))
 	}
 )
 
 func setLastErrorMessage(msg string) {
-	cMsg := C.CString(msg)
-	defer C.free(unsafe.Pointer(cMsg))
-	C.nemo_relay_set_last_error_message(cMsg)
+	cMsg := nativeCString(msg)
+	defer nativeFree(unsafe.Pointer(cMsg))
+	ffi.SetLastErrorMessage(cMsg)
 }
 
 func setCallbackError(err error) {
@@ -153,11 +58,11 @@ func setCallbackError(err error) {
 	setLastErrorMessage(err.Error())
 	var failure *callbackFailure
 	if errors.As(err, &failure) {
-		C.nemo_relay_set_last_error_cause_ids((*C.uint64_t)(unsafe.Pointer(unsafe.SliceData(failure.ids))), C.uintptr_t(len(failure.ids)))
+		ffi.SetLastErrorCauseIds((*uint64)(unsafe.Pointer(unsafe.SliceData(failure.ids))), uintptr(len(failure.ids)))
 	}
 }
 
-const nemoRelayStatusInternal C.int32_t = 5
+const nemoRelayStatusInternal int32 = 5
 
 func recoverCallbackPanic(kind string, onPanic func()) {
 	if r := recover(); r != nil {
@@ -212,7 +117,7 @@ func unregisterClosure(userData unsafe.Pointer) {
 	closureRegistryMu.Lock()
 	delete(closureRegistry, id)
 	closureRegistryMu.Unlock()
-	C.free(userData)
+	nativeFree(userData)
 }
 
 // ---------------------------------------------------------------------------
@@ -486,23 +391,23 @@ func (codec *LLMRequestSanitizeCodec) Decode(request LLMRequest) (json.RawMessag
 	if !json.Valid(request.Headers) || !json.Valid(request.Content) {
 		return nil, &RelayError{Code: StatusInvalidJSON, Message: "invalid LLM request JSON"}
 	}
-	cHeaders := C.CString(string(request.Headers))
-	defer C.free(unsafe.Pointer(cHeaders))
-	cContent := C.CString(string(request.Content))
-	defer C.free(unsafe.Pointer(cContent))
-	cRequest, err := callPointer(func() *C.FfiLLMRequest { return C.nemo_relay_llm_request_new(cHeaders, cContent) })
+	cHeaders := nativeCString(string(request.Headers))
+	defer nativeFree(unsafe.Pointer(cHeaders))
+	cContent := nativeCString(string(request.Content))
+	defer nativeFree(unsafe.Pointer(cContent))
+	cRequest, err := callPointer(func() *nativeFfiLLMRequest { return ffi.LlmRequestNew(cHeaders, cContent) })
 	if err != nil {
 		return nil, err
 	}
-	defer C.nemo_relay_llm_request_free(cRequest)
-	out, err := callPointer(func() *C.char {
-		return C.nemo_relay_llm_sanitize_request_codec_decode((*C.FfiLlmSanitizeRequestCodec)(ptr), cRequest)
+	defer ffi.LlmRequestFree(cRequest)
+	out, err := callPointer(func() *byte {
+		return ffi.LlmSanitizeRequestCodecDecode((*nativeFfiLlmSanitizeRequestCodec)(ptr), cRequest)
 	})
 	if err != nil {
 		return nil, err
 	}
-	defer C.nemo_relay_string_free(out)
-	return json.RawMessage(C.GoString(out)), nil
+	defer ffi.StringFree(out)
+	return json.RawMessage(nativeGoString(out)), nil
 }
 
 // Encode merges normalized changes onto the original opaque request.
@@ -519,29 +424,29 @@ func (codec *LLMRequestSanitizeCodec) Encode(annotated json.RawMessage, original
 	if !json.Valid(original.Headers) || !json.Valid(original.Content) || !json.Valid(annotated) {
 		return LLMRequest{}, &RelayError{Code: StatusInvalidJSON, Message: "invalid LLM codec input JSON"}
 	}
-	cHeaders := C.CString(string(original.Headers))
-	defer C.free(unsafe.Pointer(cHeaders))
-	cContent := C.CString(string(original.Content))
-	defer C.free(unsafe.Pointer(cContent))
-	cOriginal, err := callPointer(func() *C.FfiLLMRequest { return C.nemo_relay_llm_request_new(cHeaders, cContent) })
+	cHeaders := nativeCString(string(original.Headers))
+	defer nativeFree(unsafe.Pointer(cHeaders))
+	cContent := nativeCString(string(original.Content))
+	defer nativeFree(unsafe.Pointer(cContent))
+	cOriginal, err := callPointer(func() *nativeFfiLLMRequest { return ffi.LlmRequestNew(cHeaders, cContent) })
 	if err != nil {
 		return LLMRequest{}, err
 	}
-	defer C.nemo_relay_llm_request_free(cOriginal)
-	cAnnotated := C.CString(string(annotated))
-	defer C.free(unsafe.Pointer(cAnnotated))
-	out, err := callPointer(func() *C.FfiLLMRequest {
-		return C.nemo_relay_llm_sanitize_request_codec_encode((*C.FfiLlmSanitizeRequestCodec)(ptr), cAnnotated, cOriginal)
+	defer ffi.LlmRequestFree(cOriginal)
+	cAnnotated := nativeCString(string(annotated))
+	defer nativeFree(unsafe.Pointer(cAnnotated))
+	out, err := callPointer(func() *nativeFfiLLMRequest {
+		return ffi.LlmSanitizeRequestCodecEncode((*nativeFfiLlmSanitizeRequestCodec)(ptr), cAnnotated, cOriginal)
 	})
 	if err != nil {
 		return LLMRequest{}, err
 	}
-	defer C.nemo_relay_llm_request_free(out)
-	headers := C.nemo_relay_llm_request_headers(out)
-	defer C.nemo_relay_string_free(headers)
-	content := C.nemo_relay_llm_request_content(out)
-	defer C.nemo_relay_string_free(content)
-	return LLMRequest{Headers: json.RawMessage(C.GoString(headers)), Content: json.RawMessage(C.GoString(content))}, nil
+	defer ffi.LlmRequestFree(out)
+	headers := ffi.LlmRequestHeaders(out)
+	defer ffi.StringFree(headers)
+	content := ffi.LlmRequestContent(out)
+	defer ffi.StringFree(content)
+	return LLMRequest{Headers: json.RawMessage(nativeGoString(headers)), Content: json.RawMessage(nativeGoString(content))}, nil
 }
 
 // Decode normalizes an opaque response through the active codec.
@@ -557,16 +462,16 @@ func (codec *LLMResponseSanitizeCodec) Decode(response json.RawMessage) (json.Ra
 	if !json.Valid(response) {
 		return nil, &RelayError{Code: StatusInvalidJSON, Message: "invalid LLM response JSON"}
 	}
-	cResponse := C.CString(string(response))
-	defer C.free(unsafe.Pointer(cResponse))
-	out, err := callPointer(func() *C.char {
-		return C.nemo_relay_llm_sanitize_response_codec_decode((*C.FfiLlmSanitizeResponseCodec)(ptr), cResponse)
+	cResponse := nativeCString(string(response))
+	defer nativeFree(unsafe.Pointer(cResponse))
+	out, err := callPointer(func() *byte {
+		return ffi.LlmSanitizeResponseCodecDecode((*nativeFfiLlmSanitizeResponseCodec)(ptr), cResponse)
 	})
 	if err != nil {
 		return nil, err
 	}
-	defer C.nemo_relay_string_free(out)
-	return json.RawMessage(C.GoString(out)), nil
+	defer ffi.StringFree(out)
+	return json.RawMessage(nativeGoString(out)), nil
 }
 
 // PendingMarkSpec describes a mark Relay materializes under a managed lifecycle.
@@ -683,7 +588,7 @@ func pluginRegisterPayload(plugin Plugin, pluginConfigJSON json.RawMessage, ctx 
 	return plugin.Register(pluginConfig, ctx)
 }
 
-func codecDecodeCStringForTest(codec *CodecFunc, request LLMRequest) *C.char {
+func codecDecodeCStringForTest(codec *CodecFunc, request LLMRequest) *byte {
 	result, err := codecDecodePayload(codec, request.Headers, request.Content)
 	if err != nil {
 		setCallbackError(err)
@@ -692,7 +597,7 @@ func codecDecodeCStringForTest(codec *CodecFunc, request LLMRequest) *C.char {
 	return codecCallbackString(result)
 }
 
-func codecEncodeCStringForTest(codec *CodecFunc, annotated json.RawMessage, request LLMRequest) *C.char {
+func codecEncodeCStringForTest(codec *CodecFunc, annotated json.RawMessage, request LLMRequest) *byte {
 	result, err := codecEncodePayload(codec, annotated, request.Headers, request.Content)
 	if err != nil {
 		setCallbackError(err)
@@ -702,24 +607,24 @@ func codecEncodeCStringForTest(codec *CodecFunc, annotated json.RawMessage, requ
 }
 
 func codecDecodeResultForTest(codec *CodecFunc, request LLMRequest) (json.RawMessage, error) {
-	result, err := callPointer(func() *C.char { return codecDecodeCStringForTest(codec, request) })
+	result, err := callPointer(func() *byte { return codecDecodeCStringForTest(codec, request) })
 	if err != nil {
 		return nil, err
 	}
-	defer C.nemo_relay_string_free(result)
-	return json.RawMessage(C.GoString(result)), nil
+	defer ffi.StringFree(result)
+	return json.RawMessage(nativeGoString(result)), nil
 }
 
 func codecEncodeResultForTest(codec *CodecFunc, annotated json.RawMessage, request LLMRequest) (json.RawMessage, error) {
-	result, err := callPointer(func() *C.char { return codecEncodeCStringForTest(codec, annotated, request) })
+	result, err := callPointer(func() *byte { return codecEncodeCStringForTest(codec, annotated, request) })
 	if err != nil {
 		return nil, err
 	}
-	defer C.nemo_relay_string_free(result)
-	return json.RawMessage(C.GoString(result)), nil
+	defer ffi.StringFree(result)
+	return json.RawMessage(nativeGoString(result)), nil
 }
 
-func pluginValidateCStringForTest(plugin Plugin, raw json.RawMessage) *C.char {
+func pluginValidateCStringForTest(plugin Plugin, raw json.RawMessage) *byte {
 	payload, err := pluginValidatePayload(plugin, raw)
 	if err != nil {
 		setCallbackError(err)
@@ -728,7 +633,7 @@ func pluginValidateCStringForTest(plugin Plugin, raw json.RawMessage) *C.char {
 	return relayCallbackString(string(payload))
 }
 
-func pluginRegisterStatusForTest(plugin Plugin, raw json.RawMessage, ctx *PluginContext) C.int32_t {
+func pluginRegisterStatusForTest(plugin Plugin, raw json.RawMessage, ctx *PluginContext) int32 {
 	if err := pluginRegisterPayload(plugin, raw, ctx); err != nil {
 		setCallbackError(err)
 		return 5
@@ -737,39 +642,37 @@ func pluginRegisterStatusForTest(plugin Plugin, raw json.RawMessage, ctx *Plugin
 }
 
 func pluginValidateResultForTest(plugin Plugin, raw json.RawMessage) (json.RawMessage, error) {
-	result, err := callPointer(func() *C.char { return pluginValidateCStringForTest(plugin, raw) })
+	result, err := callPointer(func() *byte { return pluginValidateCStringForTest(plugin, raw) })
 	if err != nil {
 		return nil, err
 	}
-	defer C.nemo_relay_string_free(result)
-	return json.RawMessage(C.GoString(result)), nil
+	defer ffi.StringFree(result)
+	return json.RawMessage(nativeGoString(result)), nil
 }
 
 func pluginRegisterErrorForTest(plugin Plugin, raw json.RawMessage, ctx *PluginContext) error {
-	return callStatus(func() C.int32_t { return pluginRegisterStatusForTest(plugin, raw, ctx) })
+	return callStatus(func() int32 { return pluginRegisterStatusForTest(plugin, raw, ctx) })
 }
 
 // ---------------------------------------------------------------------------
-// CGo trampoline functions (//export)
+// Native callback trampolines
 // These are called from C with the closure ID as user_data.
 // ---------------------------------------------------------------------------
 
-//export goToolSanitizeTrampoline
-func goToolSanitizeTrampoline(userData unsafe.Pointer, name *C.char, argsJSON *C.char) (cResult *C.char) {
+func goToolSanitizeTrampoline(userData unsafe.Pointer, name *byte, argsJSON *byte) (cResult *byte) {
 	defer recoverCallbackPanic("tool sanitize", func() { cResult = nil })
 	fn := lookupClosure(userData).(ToolSanitizeFunc)
-	goName := C.GoString(name)
-	goArgs := json.RawMessage(C.GoString(argsJSON))
+	goName := nativeGoString(name)
+	goArgs := json.RawMessage(nativeGoString(argsJSON))
 	result := fn(goName, goArgs)
 	return relayCallbackString(string(result))
 }
 
-//export goToolConditionalTrampoline
-func goToolConditionalTrampoline(userData unsafe.Pointer, name *C.char, argsJSON *C.char) (cResult *C.char) {
+func goToolConditionalTrampoline(userData unsafe.Pointer, name *byte, argsJSON *byte) (cResult *byte) {
 	defer recoverCallbackPanic("tool conditional guardrail", func() { cResult = nil })
 	fn := lookupClosure(userData).(ToolConditionalFunc)
-	goName := C.GoString(name)
-	goArgs := json.RawMessage(C.GoString(argsJSON))
+	goName := nativeGoString(name)
+	goArgs := json.RawMessage(nativeGoString(argsJSON))
 	result := fn(goName, goArgs)
 	if result == nil {
 		return nil
@@ -777,27 +680,25 @@ func goToolConditionalTrampoline(userData unsafe.Pointer, name *C.char, argsJSON
 	return relayCallbackString(*result)
 }
 
-//export goConditionalMiddlewareGuardrailTrampoline
-func goConditionalMiddlewareGuardrailTrampoline(userData unsafe.Pointer, kindsJSON *C.char, registrationName *C.char) (cResult *C.char) {
+func goConditionalMiddlewareGuardrailTrampoline(userData unsafe.Pointer, kindsJSON *byte, registrationName *byte) (cResult *byte) {
 	defer recoverCallbackPanic("conditional middleware guardrail", func() { cResult = nil })
 	fn := lookupClosure(userData).(ConditionalMiddlewareGuardrailFunc)
 	var kinds []RuntimeRegistrationKind
-	if err := json.Unmarshal([]byte(C.GoString(kindsJSON)), &kinds); err != nil {
+	if err := json.Unmarshal([]byte(nativeGoString(kindsJSON)), &kinds); err != nil {
 		setCallbackError(err)
 		return nil
 	}
-	reason := fn(kinds, C.GoString(registrationName))
+	reason := fn(kinds, nativeGoString(registrationName))
 	if reason == nil {
 		return nil
 	}
 	return relayCallbackString(*reason)
 }
 
-//export goToolExecTrampoline
-func goToolExecTrampoline(userData unsafe.Pointer, argsJSON *C.char) (cResult *C.char) {
+func goToolExecTrampoline(userData unsafe.Pointer, argsJSON *byte) (cResult *byte) {
 	defer recoverCallbackPanic("tool execution", func() { cResult = nil })
 	fn := lookupClosure(userData).(ToolExecutionFunc)
-	goArgs := json.RawMessage(C.GoString(argsJSON))
+	goArgs := json.RawMessage(nativeGoString(argsJSON))
 	result, err := fn(goArgs)
 	if err != nil {
 		setCallbackError(err)
@@ -818,16 +719,14 @@ func logSubscriberPanic() {
 	}
 }
 
-//export goEventSubscriberTrampoline
-func goEventSubscriberTrampoline(userData unsafe.Pointer, event *C.FfiEvent) {
+func goEventSubscriberTrampoline(userData unsafe.Pointer, event *nativeFfiEvent) {
 	defer logSubscriberPanic()
 	fn := lookupClosure(userData).(EventSubscriberFunc)
 	goEvent := newEvent(event)
 	fn(goEvent)
 }
 
-//export goEventMetadataInjectorTrampoline
-func goEventMetadataInjectorTrampoline(userData unsafe.Pointer, event *C.FfiEvent) (cResult *C.char) {
+func goEventMetadataInjectorTrampoline(userData unsafe.Pointer, event *nativeFfiEvent) (cResult *byte) {
 	defer recoverCallbackPanic("event metadata injector", func() { cResult = nil })
 	fn := lookupClosure(userData).(EventMetadataInjectorFunc)
 	metadata, err := fn(newEvent(event))
@@ -846,12 +745,11 @@ func goEventMetadataInjectorTrampoline(userData unsafe.Pointer, event *C.FfiEven
 	return relayCallbackString(string(result))
 }
 
-//export goEventSanitizeTrampoline
-func goEventSanitizeTrampoline(userData unsafe.Pointer, event *C.FfiEvent, fieldsJSON *C.char) (cResult *C.char) {
+func goEventSanitizeTrampoline(userData unsafe.Pointer, event *nativeFfiEvent, fieldsJSON *byte) (cResult *byte) {
 	defer recoverCallbackPanic("event sanitizer", func() { cResult = nil })
 	fn := lookupClosure(userData).(EventSanitizeFunc)
 	var fields EventSanitizeFields
-	if err := json.Unmarshal([]byte(C.GoString(fieldsJSON)), &fields); err != nil {
+	if err := json.Unmarshal([]byte(nativeGoString(fieldsJSON)), &fields); err != nil {
 		setCallbackError(err)
 		return nil
 	}
@@ -863,47 +761,45 @@ func goEventSanitizeTrampoline(userData unsafe.Pointer, event *C.FfiEvent, field
 	return relayCallbackString(string(result))
 }
 
-//export goFreeTrampoline
 func goFreeTrampoline(userData unsafe.Pointer) {
 	streamCallbackOwners.Delete(userData)
 	unregisterClosure(userData)
 }
 
-//export goLlmRequestTrampoline
-func goLlmRequestTrampoline(userData unsafe.Pointer, request *C.FfiLLMRequest, context C.NemoRelayLlmSanitizeRequestContext) (cResult *C.FfiLLMRequest) {
+func goLlmRequestTrampoline(userData unsafe.Pointer, request *nativeFfiLLMRequest, context *nativeLlmSanitizeRequestContext) (cResult *nativeFfiLLMRequest) {
 	defer recoverCallbackPanic("LLM request sanitizer", func() { cResult = nil })
 	fn := lookupClosure(userData).(LLMRequestFunc)
-	cHeaders := C.nemo_relay_llm_request_headers(request)
-	cContent := C.nemo_relay_llm_request_content(request)
-	defer C.nemo_relay_string_free(cHeaders)
-	defer C.nemo_relay_string_free(cContent)
+	cHeaders := ffi.LlmRequestHeaders(request)
+	cContent := ffi.LlmRequestContent(request)
+	defer ffi.StringFree(cHeaders)
+	defer ffi.StringFree(cContent)
 	invocation := newLLMSanitizeCodecInvocation()
 	defer invocation.invalidate()
 	sanitized, omit := fn(LLMRequest{
-		Headers: json.RawMessage(C.GoString(cHeaders)),
-		Content: json.RawMessage(C.GoString(cContent)),
-	}, llmSanitizeRequestContextFromC(context, invocation))
+		Headers: json.RawMessage(nativeGoString(cHeaders)),
+		Content: json.RawMessage(nativeGoString(cContent)),
+	}, llmSanitizeRequestContextFromC(*context, invocation))
 	if omit {
 		return nil
 	}
 	sanitized = sanitized.withDefaults()
-	cHeaders = C.CString(string(sanitized.Headers))
-	cContent = C.CString(string(sanitized.Content))
-	defer C.free(unsafe.Pointer(cHeaders))
-	defer C.free(unsafe.Pointer(cContent))
-	return C.nemo_relay_llm_request_new(cHeaders, cContent)
+	cHeaders = nativeCString(string(sanitized.Headers))
+	cContent = nativeCString(string(sanitized.Content))
+	defer nativeFree(unsafe.Pointer(cHeaders))
+	defer nativeFree(unsafe.Pointer(cContent))
+	return ffi.LlmRequestNew(cHeaders, cContent)
 }
 
 func llmSanitizeRequestContextFromC(
-	context C.NemoRelayLlmSanitizeRequestContext,
+	context nativeLlmSanitizeRequestContext,
 	invocation *llmSanitizeCodecInvocation,
 ) LLMSanitizeRequestContext {
 	var codecID *string
-	if context.codec_id != nil {
-		id := C.GoString(context.codec_id)
+	if context.codecID != nil {
+		id := nativeGoString(context.codecID)
 		codecID = &id
 	}
-	result := LLMSanitizeRequestContext{Codec: llmCodecIdentity(uint32(context.codec_kind), codecID)}
+	result := LLMSanitizeRequestContext{Codec: llmCodecIdentity(uint32(context.codecKind), codecID)}
 	if context.codec != nil {
 		result.resolved = &LLMRequestSanitizeCodec{
 			ptr:        unsafe.Pointer(context.codec),
@@ -928,15 +824,14 @@ func llmCodecIdentity(codecKind uint32, codecID *string) LLMCodec {
 	return LLMCodec{CodecKind: kind, CodecID: codecID}
 }
 
-//export goLlmResponseTrampoline
-func goLlmResponseTrampoline(userData unsafe.Pointer, responseJSON *C.char, context C.NemoRelayLlmSanitizeResponseContext) (cResult *C.char) {
+func goLlmResponseTrampoline(userData unsafe.Pointer, responseJSON *byte, context *nativeLlmSanitizeResponseContext) (cResult *byte) {
 	defer recoverCallbackPanic("LLM response sanitizer", func() { cResult = nil })
 	fn := lookupClosure(userData).(LLMResponseFunc)
 	invocation := newLLMSanitizeCodecInvocation()
 	defer invocation.invalidate()
 	sanitized, omit := fn(
-		json.RawMessage(C.GoString(responseJSON)),
-		llmSanitizeResponseContextFromC(context, invocation),
+		json.RawMessage(nativeGoString(responseJSON)),
+		llmSanitizeResponseContextFromC(*context, invocation),
 	)
 	if omit {
 		return nil
@@ -945,12 +840,12 @@ func goLlmResponseTrampoline(userData unsafe.Pointer, responseJSON *C.char, cont
 }
 
 func llmSanitizeResponseContextFromC(
-	context C.NemoRelayLlmSanitizeResponseContext,
+	context nativeLlmSanitizeResponseContext,
 	invocation *llmSanitizeCodecInvocation,
 ) LLMSanitizeResponseContext {
 	var codecID *string
-	if context.codec_id != nil {
-		id := C.GoString(context.codec_id)
+	if context.codecID != nil {
+		id := nativeGoString(context.codecID)
 		codecID = &id
 	}
 	resolved := (*LLMResponseSanitizeCodec)(nil)
@@ -961,23 +856,22 @@ func llmSanitizeResponseContextFromC(
 		}
 	}
 	return LLMSanitizeResponseContext{
-		Codec:    llmCodecIdentity(uint32(context.codec_kind), codecID),
+		Codec:    llmCodecIdentity(uint32(context.codecKind), codecID),
 		resolved: resolved,
 	}
 }
 
-//export goLlmConditionalTrampoline
-func goLlmConditionalTrampoline(userData unsafe.Pointer, request *C.FfiLLMRequest) (cResult *C.char) {
+func goLlmConditionalTrampoline(userData unsafe.Pointer, request *nativeFfiLLMRequest) (cResult *byte) {
 	defer recoverCallbackPanic("LLM conditional guardrail", func() { cResult = nil })
 	fn := lookupClosure(userData).(LLMConditionalFunc)
 
 	// Extract headers and content from the incoming FfiLLMRequest
-	cHeaders := C.nemo_relay_llm_request_headers(request)
-	cContent := C.nemo_relay_llm_request_content(request)
-	goHeaders := json.RawMessage(C.GoString(cHeaders))
-	goContent := json.RawMessage(C.GoString(cContent))
-	C.nemo_relay_string_free(cHeaders)
-	C.nemo_relay_string_free(cContent)
+	cHeaders := ffi.LlmRequestHeaders(request)
+	cContent := ffi.LlmRequestContent(request)
+	goHeaders := json.RawMessage(nativeGoString(cHeaders))
+	goContent := json.RawMessage(nativeGoString(cContent))
+	ffi.StringFree(cHeaders)
+	ffi.StringFree(cContent)
 
 	result := fn(goHeaders, goContent)
 	if result == nil {
@@ -986,23 +880,21 @@ func goLlmConditionalTrampoline(userData unsafe.Pointer, request *C.FfiLLMReques
 	return relayCallbackString(*result)
 }
 
-//export goStreamCollectorTrampoline
-func goStreamCollectorTrampoline(userData unsafe.Pointer, chunkJSON *C.char) (status C.int32_t) {
+func goStreamCollectorTrampoline(userData unsafe.Pointer, chunkJSON *byte) (status int32) {
 	defer recoverCallbackPanic("stream collector", func() { status = nemoRelayStatusInternal })
 	callbacks := lookupStreamCallbacks(userData)
 	if callbacks == nil {
 		setLastErrorMessage("stream released before the collector ran")
 		return nemoRelayStatusInternal
 	}
-	if err := callbacks.collector(json.RawMessage(C.GoString(chunkJSON))); err != nil {
+	if err := callbacks.collector(json.RawMessage(nativeGoString(chunkJSON))); err != nil {
 		setCallbackError(callbacks.providerErrors.record(err))
 		return nemoRelayStatusInternal
 	}
 	return 0
 }
 
-//export goStreamFinalizerTrampoline
-func goStreamFinalizerTrampoline(userData unsafe.Pointer) (cResult *C.char) {
+func goStreamFinalizerTrampoline(userData unsafe.Pointer) (cResult *byte) {
 	defer recoverCallbackPanic("stream finalizer", func() { cResult = nil })
 	callbacks := lookupStreamCallbacks(userData)
 	if callbacks == nil {
@@ -1020,11 +912,10 @@ func goStreamFinalizerTrampoline(userData unsafe.Pointer) (cResult *C.char) {
 	return relayCallbackString(string(response))
 }
 
-//export goLlmExecTrampoline
-func goLlmExecTrampoline(userData unsafe.Pointer, nativeJSON *C.char) (cResult *C.char) {
+func goLlmExecTrampoline(userData unsafe.Pointer, nativeJSON *byte) (cResult *byte) {
 	defer recoverCallbackPanic("LLM execution", func() { cResult = nil })
 	fn := lookupClosure(userData).(LLMExecutionFunc)
-	goJSON := json.RawMessage(C.GoString(nativeJSON))
+	goJSON := json.RawMessage(nativeGoString(nativeJSON))
 
 	result, err := fn(goJSON)
 	if err != nil {
@@ -1034,24 +925,23 @@ func goLlmExecTrampoline(userData unsafe.Pointer, nativeJSON *C.char) (cResult *
 	return relayCallbackString(string(result))
 }
 
-//export goToolExecInterceptTrampoline
-func goToolExecInterceptTrampoline(userData unsafe.Pointer, contextJSON *C.char, nextFn C.NemoRelayToolExecNextFn, nextCtx unsafe.Pointer) (cResult *C.char) {
+func goToolExecInterceptTrampoline(userData unsafe.Pointer, contextJSON *byte, nextFn nativeCallback, nextCtx unsafe.Pointer) (cResult *byte) {
 	defer recoverCallbackPanic("tool execution intercept", func() { cResult = nil })
 	fn := lookupClosure(userData).(ToolExecutionInterceptFunc)
 	var goContext ToolExecutionContext
-	if err := json.Unmarshal([]byte(C.GoString(contextJSON)), &goContext); err != nil {
+	if err := json.Unmarshal([]byte(nativeGoString(contextJSON)), &goContext); err != nil {
 		setCallbackError(err)
 		return nil
 	}
 	goNext := func(args json.RawMessage) (ToolExecutionResult, error) {
-		cArgs := C.CString(string(args))
-		defer C.free(unsafe.Pointer(cArgs))
-		result, err := callPointer(func() *C.char { return C.callToolExecNext(nextFn, cArgs, nextCtx) })
+		cArgs := nativeCString(string(args))
+		defer nativeFree(unsafe.Pointer(cArgs))
+		result, err := callPointer(func() *byte { return nativeCallNext(nextFn, cArgs, nextCtx) })
 		if err != nil {
 			return ToolExecutionResult{}, err
 		}
-		defer C.nemo_relay_string_free(result)
-		return decodeToolExecutionResult([]byte(C.GoString(result)))
+		defer ffi.StringFree(result)
+		return decodeToolExecutionResult([]byte(nativeGoString(result)))
 	}
 	outcome, err := fn(goContext, goNext)
 	if err != nil {
@@ -1070,42 +960,41 @@ func goToolExecInterceptTrampoline(userData unsafe.Pointer, contextJSON *C.char,
 	return relayCallbackString(string(outcomeJSON))
 }
 
-//export goLlmExecInterceptTrampoline
-func goLlmExecInterceptTrampoline(userData unsafe.Pointer, name *C.char, nativeJSON *C.char, context C.NemoRelayLlmExecutionContext, nextFn C.NemoRelayLlmExecNextFn, nextCtx unsafe.Pointer) (cResult *C.char) {
+func goLlmExecInterceptTrampoline(userData unsafe.Pointer, name *byte, nativeJSON *byte, context *nativeLlmExecutionContext, nextFn nativeCallback, nextCtx unsafe.Pointer) (cResult *byte) {
 	defer recoverCallbackPanic("LLM execution intercept", func() { cResult = nil })
 	// Go intentionally omits the interceptor name from its public callback shape.
 	_ = name
 	fn := lookupClosure(userData).(LLMExecutionInterceptFunc)
-	goJSON := json.RawMessage(C.GoString(nativeJSON))
+	goJSON := json.RawMessage(nativeGoString(nativeJSON))
 	invocation := newLLMSanitizeCodecInvocation()
 	defer invocation.invalidate()
 	goContext := LLMExecutionContext{
-		recorder: unsafe.Pointer(context.optimization_recorder), invocation: invocation,
-		RequestCodec: llmSanitizeRequestContextFromC(context.request_codec, invocation),
+		recorder: unsafe.Pointer(context.optimizationRecorder), invocation: invocation,
+		RequestCodec: llmSanitizeRequestContextFromC(context.requestCodec, invocation),
 	}
-	if context.execution_context_json != nil {
+	if context.executionContextJSON != nil {
 		var application LLMApplicationExecutionContext
-		if err := json.Unmarshal([]byte(C.GoString(context.execution_context_json)), &application); err != nil {
+		if err := json.Unmarshal([]byte(nativeGoString(context.executionContextJSON)), &application); err != nil {
 			setCallbackError(err)
 			return nil
 		}
 		goContext.ExecutionContext = &application
 	}
-	if context.response_codec != nil {
-		responseCodec := llmSanitizeResponseContextFromC(*context.response_codec, invocation)
+	if context.responseCodec != nil {
+		responseCodec := llmSanitizeResponseContextFromC(*context.responseCodec, invocation)
 		goContext.ResponseCodec = &responseCodec
 	}
 
 	goNext := func(reqJSON json.RawMessage) (json.RawMessage, error) {
-		cJSON := C.CString(string(reqJSON))
-		defer C.free(unsafe.Pointer(cJSON))
+		cJSON := nativeCString(string(reqJSON))
+		defer nativeFree(unsafe.Pointer(cJSON))
 
-		result, err := callPointer(func() *C.char { return C.callLlmExecNext(nextFn, cJSON, nextCtx) })
+		result, err := callPointer(func() *byte { return nativeCallNext(nextFn, cJSON, nextCtx) })
 		if err != nil {
 			return nil, err
 		}
-		defer C.nemo_relay_string_free(result)
-		return json.RawMessage(C.GoString(result)), nil
+		defer ffi.StringFree(result)
+		return json.RawMessage(nativeGoString(result)), nil
 	}
 
 	result, err := fn(goJSON, goContext, goNext)
@@ -1116,38 +1005,35 @@ func goLlmExecInterceptTrampoline(userData unsafe.Pointer, name *C.char, nativeJ
 	return relayCallbackString(string(result))
 }
 
-//export goCodecDecodeTrampoline
-func goCodecDecodeTrampoline(userData unsafe.Pointer, request *C.FfiLLMRequest) (cResult *C.char) {
+func goCodecDecodeTrampoline(userData unsafe.Pointer, request *nativeFfiLLMRequest) (cResult *byte) {
 	defer recoverCallbackPanic("codec decode", func() { cResult = nil })
 	codec := requestCodecFunctions(lookupClosure(userData))
 	return codecDecodeCStringForTest(codec, llmRequestValue(request))
 }
 
-//export goCodecEncodeTrampoline
-func goCodecEncodeTrampoline(userData unsafe.Pointer, annotatedJSON *C.char, originalRequest *C.FfiLLMRequest) (cResult *C.char) {
+func goCodecEncodeTrampoline(userData unsafe.Pointer, annotatedJSON *byte, originalRequest *nativeFfiLLMRequest) (cResult *byte) {
 	defer recoverCallbackPanic("codec encode", func() { cResult = nil })
 	codec := requestCodecFunctions(lookupClosure(userData))
-	goAnnotated := json.RawMessage(C.GoString(annotatedJSON))
+	goAnnotated := json.RawMessage(nativeGoString(annotatedJSON))
 	return codecEncodeCStringForTest(codec, goAnnotated, llmRequestValue(originalRequest))
 }
 
-//export goLlmRequestInterceptTrampoline
 func goLlmRequestInterceptTrampoline(
-	userData unsafe.Pointer, name *C.char, request *C.FfiLLMRequest,
-	annotatedJSON *C.char, outOutcomeJSON **C.char,
-) (status C.int32_t) {
+	userData unsafe.Pointer, name *byte, request *nativeFfiLLMRequest,
+	annotatedJSON *byte, outOutcomeJSON **byte,
+) (status int32) {
 	defer recoverCallbackPanic("LLM request intercept", func() { status = nemoRelayStatusInternal })
 	fn := lookupClosure(userData).(LLMRequestInterceptFunc)
-	goName := C.GoString(name)
-	cHeaders := C.nemo_relay_llm_request_headers(request)
-	cContent := C.nemo_relay_llm_request_content(request)
-	goHeaders := json.RawMessage(C.GoString(cHeaders))
-	goContent := json.RawMessage(C.GoString(cContent))
-	C.nemo_relay_string_free(cHeaders)
-	C.nemo_relay_string_free(cContent)
+	goName := nativeGoString(name)
+	cHeaders := ffi.LlmRequestHeaders(request)
+	cContent := ffi.LlmRequestContent(request)
+	goHeaders := json.RawMessage(nativeGoString(cHeaders))
+	goContent := json.RawMessage(nativeGoString(cContent))
+	ffi.StringFree(cHeaders)
+	ffi.StringFree(cContent)
 	var goAnnotated json.RawMessage
 	if annotatedJSON != nil {
-		goAnnotated = json.RawMessage(C.GoString(annotatedJSON))
+		goAnnotated = json.RawMessage(nativeGoString(annotatedJSON))
 	}
 	outcome, err := llmRequestInterceptPayload(fn, goName, goHeaders, goContent, goAnnotated)
 	if err != nil {
@@ -1169,24 +1055,22 @@ func goLlmRequestInterceptTrampoline(
 	return 0 // NemoRelayStatus::Ok
 }
 
-//export goPluginValidateTrampoline
-func goPluginValidateTrampoline(userData unsafe.Pointer, pluginConfigJSON *C.char) (cResult *C.char) {
+func goPluginValidateTrampoline(userData unsafe.Pointer, pluginConfigJSON *byte) (cResult *byte) {
 	defer recoverCallbackPanic("plugin validate", func() { cResult = nil })
 	plugin := lookupClosure(userData).(Plugin)
 	var raw json.RawMessage
 	if pluginConfigJSON != nil {
-		raw = json.RawMessage(C.GoString(pluginConfigJSON))
+		raw = json.RawMessage(nativeGoString(pluginConfigJSON))
 	}
 	return pluginValidateCStringForTest(plugin, raw)
 }
 
-//export goPluginRegisterTrampoline
-func goPluginRegisterTrampoline(userData unsafe.Pointer, pluginConfigJSON *C.char, ctx *C.FfiPluginContext) (status C.int32_t) {
+func goPluginRegisterTrampoline(userData unsafe.Pointer, pluginConfigJSON *byte, ctx *nativeFfiPluginContext) (status int32) {
 	defer recoverCallbackPanic("plugin register", func() { status = nemoRelayStatusInternal })
 	plugin := lookupClosure(userData).(Plugin)
 	var raw json.RawMessage
 	if pluginConfigJSON != nil {
-		raw = json.RawMessage(C.GoString(pluginConfigJSON))
+		raw = json.RawMessage(nativeGoString(pluginConfigJSON))
 	}
 	return pluginRegisterStatusForTest(plugin, raw, &PluginContext{ptr: ctx})
 }
@@ -1210,17 +1094,16 @@ func (context LLMExecutionContext) RecordOptimizationContribution(contribution L
 	if err != nil {
 		return false, err
 	}
-	input := C.CString(string(payload))
-	defer C.free(unsafe.Pointer(input))
-	var accepted C.bool
-	err = callStatus(func() C.int32_t {
-		return C.nemo_relay_llm_optimization_record((*C.FfiLlmOptimizationRecorder)(context.recorder), input, &accepted)
+	input := nativeCString(string(payload))
+	defer nativeFree(unsafe.Pointer(input))
+	var accepted bool
+	err = callStatus(func() int32 {
+		return ffi.LlmOptimizationRecord((*nativeFfiLlmOptimizationRecorder)(context.recorder), input, &accepted)
 	})
 	return bool(accepted), err
 }
 
-//export goCodecResponseDecodeTrampoline
-func goCodecResponseDecodeTrampoline(userData unsafe.Pointer, response *C.char) (result *C.char) {
+func goCodecResponseDecodeTrampoline(userData unsafe.Pointer, response *byte) (result *byte) {
 	defer recoverCallbackPanic("response codec decode", func() { result = nil })
 	state := lookupClosure(userData)
 	var decode ResponseCodecFunc
@@ -1230,7 +1113,7 @@ func goCodecResponseDecodeTrampoline(userData unsafe.Pointer, response *C.char) 
 	case *customCodecCallbacks:
 		decode = state.response
 	}
-	value, err := decode(json.RawMessage(C.GoString(response)))
+	value, err := decode(json.RawMessage(nativeGoString(response)))
 	if err != nil {
 		setCallbackError(err)
 		return nil
@@ -1238,8 +1121,7 @@ func goCodecResponseDecodeTrampoline(userData unsafe.Pointer, response *C.char) 
 	return codecCallbackString(value)
 }
 
-//export goLlmStreamExecTrampoline
-func goLlmStreamExecTrampoline(data unsafe.Pointer, request *C.char) (result *C.FfiLlmStreamSource) {
+func goLlmStreamExecTrampoline(data unsafe.Pointer, request *byte) (result *nativeFfiLlmStreamSource) {
 	defer recoverCallbackPanic("LLM execution", func() { result = nil })
 	factory := lookupClosure(data).(weak.Pointer[streamFactory]).Value()
 	if factory == nil {
@@ -1247,7 +1129,7 @@ func goLlmStreamExecTrampoline(data unsafe.Pointer, request *C.char) (result *C.
 		return nil
 	}
 	defer runtime.KeepAlive(factory)
-	source, err := factory.fn(factory.ctx, json.RawMessage(C.GoString(request)))
+	source, err := factory.fn(factory.ctx, json.RawMessage(nativeGoString(request)))
 	if err != nil {
 		err = factory.sources.providerErrors.record(err)
 		setCallbackError(err)
@@ -1261,11 +1143,10 @@ func goLlmStreamExecTrampoline(data unsafe.Pointer, request *C.char) (result *C.
 	return result
 }
 
-//export goLlmStreamInterceptTrampoline
-func goLlmStreamInterceptTrampoline(data unsafe.Pointer, name *C.char, request *C.char, context C.NemoRelayLlmExecutionContext, next C.NemoRelayLlmStreamExecNextFn, nextContext unsafe.Pointer) (result *C.FfiLlmStreamSource) {
+func goLlmStreamInterceptTrampoline(data unsafe.Pointer, name *byte, request *byte, context *nativeLlmExecutionContext, next nativeCallback, nextContext unsafe.Pointer) (result *nativeFfiLlmStreamSource) {
 	defer recoverCallbackPanic("stream intercept", func() { result = nil })
 	fn := lookupClosure(data).(LLMStreamExecutionInterceptFunc)
-	callbackData := C.nemo_relay_stream_continuation_callback_data((*C.FfiLlmStreamContinuation)(nextContext))
+	callbackData := ffi.StreamContinuationCallbackData((*nativeFfiLlmStreamContinuation)(nextContext))
 	var sources *streamSources
 	if owner, ok := streamCallbackOwners.Load(callbackData); ok {
 		sources = owner.(weak.Pointer[streamSources]).Value()
@@ -1281,17 +1162,17 @@ func goLlmStreamInterceptTrampoline(data unsafe.Pointer, name *C.char, request *
 	}
 	invocation := newLLMSanitizeCodecInvocation()
 	defer invocation.invalidate()
-	goContext := LLMExecutionContext{callContext: callContext, recorder: unsafe.Pointer(context.optimization_recorder), invocation: invocation, RequestCodec: llmSanitizeRequestContextFromC(context.request_codec, invocation)}
-	if context.execution_context_json != nil {
+	goContext := LLMExecutionContext{callContext: callContext, recorder: unsafe.Pointer(context.optimizationRecorder), invocation: invocation, RequestCodec: llmSanitizeRequestContextFromC(context.requestCodec, invocation)}
+	if context.executionContextJSON != nil {
 		var application LLMApplicationExecutionContext
-		if err := json.Unmarshal([]byte(C.GoString(context.execution_context_json)), &application); err != nil {
+		if err := json.Unmarshal([]byte(nativeGoString(context.executionContextJSON)), &application); err != nil {
 			setCallbackError(err)
 			return nil
 		}
 		goContext.ExecutionContext = &application
 	}
-	retained, err := callPointer(func() *C.FfiLlmStreamContinuation {
-		return C.nemo_relay_stream_continuation_retain((*C.FfiLlmStreamContinuation)(nextContext))
+	retained, err := callPointer(func() *nativeFfiLlmStreamContinuation {
+		return ffi.StreamContinuationRetain((*nativeFfiLlmStreamContinuation)(nextContext))
 	})
 	if err != nil {
 		setCallbackError(err)
@@ -1310,7 +1191,7 @@ func goLlmStreamInterceptTrampoline(data unsafe.Pointer, name *C.char, request *
 	}()
 	goNext := continuation.open
 
-	source, err := fn(json.RawMessage(C.GoString(request)), goContext, goNext)
+	source, err := fn(json.RawMessage(nativeGoString(request)), goContext, goNext)
 	if err != nil {
 		if sources != nil {
 			err = sources.providerErrors.record(err)
@@ -1349,7 +1230,7 @@ func requestCodecFunctions(state any) *CodecFunc {
 // releases its native reference. Recording after the LLM call ends returns false.
 type LLMOptimizationRecorder struct {
 	mu  sync.RWMutex
-	ptr *C.FfiLlmOptimizationRecorder
+	ptr *nativeFfiLlmOptimizationRecorder
 }
 
 // RetainOptimizationRecorder keeps a recorder for use after this callback returns.
@@ -1363,8 +1244,8 @@ func (context LLMExecutionContext) RetainOptimizationRecorder() (*LLMOptimizatio
 		return nil, err
 	}
 	defer release()
-	ptr, err := callPointer(func() *C.FfiLlmOptimizationRecorder {
-		return C.nemo_relay_llm_optimization_recorder_retain((*C.FfiLlmOptimizationRecorder)(context.recorder))
+	ptr, err := callPointer(func() *nativeFfiLlmOptimizationRecorder {
+		return ffi.LlmOptimizationRecorderRetain((*nativeFfiLlmOptimizationRecorder)(context.recorder))
 	})
 	if err != nil {
 		return nil, err
@@ -1372,7 +1253,7 @@ func (context LLMExecutionContext) RetainOptimizationRecorder() (*LLMOptimizatio
 	return newLLMOptimizationRecorder(ptr), nil
 }
 
-func newLLMOptimizationRecorder(ptr *C.FfiLlmOptimizationRecorder) *LLMOptimizationRecorder {
+func newLLMOptimizationRecorder(ptr *nativeFfiLlmOptimizationRecorder) *LLMOptimizationRecorder {
 	recorder := &LLMOptimizationRecorder{ptr: ptr}
 	runtime.SetFinalizer(recorder, func(r *LLMOptimizationRecorder) { _ = r.Close() })
 	return recorder
@@ -1383,13 +1264,13 @@ func newLLMOptimizationRecorder(ptr *C.FfiLlmOptimizationRecorder) *LLMOptimizat
 // the recorder is still live. Later records return false without an error.
 func (handle *LLMHandle) RetainOptimizationRecorder() (*LLMOptimizationRecorder, error) {
 	defer runtime.KeepAlive(handle)
-	var nativeHandle *C.FfiLLMHandle
+	var nativeHandle *nativeFfiLLMHandle
 	if handle != nil {
 		nativeHandle = handle.ptr
 	}
-	var recorder *C.FfiLlmOptimizationRecorder
-	if err := callStatus(func() C.int32_t {
-		return C.nemo_relay_llm_handle_retain_optimization_recorder(nativeHandle, &recorder)
+	var recorder *nativeFfiLlmOptimizationRecorder
+	if err := callStatus(func() int32 {
+		return ffi.LlmHandleRetainOptimizationRecorder(nativeHandle, &recorder)
 	}); err != nil {
 		return nil, err
 	}
@@ -1410,10 +1291,10 @@ func (recorder *LLMOptimizationRecorder) RecordOptimizationContribution(contribu
 	if err != nil {
 		return false, err
 	}
-	input := C.CString(string(payload))
-	defer C.free(unsafe.Pointer(input))
-	var accepted C.bool
-	err = callStatus(func() C.int32_t { return C.nemo_relay_llm_optimization_record(recorder.ptr, input, &accepted) })
+	input := nativeCString(string(payload))
+	defer nativeFree(unsafe.Pointer(input))
+	var accepted bool
+	err = callStatus(func() int32 { return ffi.LlmOptimizationRecord(recorder.ptr, input, &accepted) })
 	return bool(accepted), err
 }
 
@@ -1428,7 +1309,7 @@ func (recorder *LLMOptimizationRecorder) Close() error {
 	recorder.ptr = nil
 	recorder.mu.Unlock()
 	if ptr != nil {
-		C.nemo_relay_llm_optimization_recorder_free(ptr)
+		ffi.LlmOptimizationRecorderFree(ptr)
 	}
 	runtime.SetFinalizer(recorder, nil)
 	return nil
@@ -1438,7 +1319,7 @@ type nativeStreamContinuation struct {
 	capture *providerErrorCapture
 	cleanup runtime.Cleanup
 	mu      sync.RWMutex
-	ptr     *C.FfiLlmStreamContinuation
+	ptr     *nativeFfiLlmStreamContinuation
 }
 
 func (c *nativeStreamContinuation) open(request json.RawMessage) (LLMStreamSource, error) {
@@ -1450,16 +1331,16 @@ func (c *nativeStreamContinuation) open(request json.RawMessage) (LLMStreamSourc
 	if c.ptr == nil {
 		return nil, errors.New("streaming continuation is closed")
 	}
-	input := C.CString(string(request))
-	defer C.free(unsafe.Pointer(input))
-	source, err := callPointer(func() *C.FfiLlmStreamSource { return C.nemo_relay_stream_continuation_call(c.ptr, input) })
+	input := nativeCString(string(request))
+	defer nativeFree(unsafe.Pointer(input))
+	source, err := callPointer(func() *nativeFfiLlmStreamSource { return ffi.StreamContinuationCall(c.ptr, input) })
 	if err != nil {
 		return nil, c.capture.restore(err)
 	}
 	return ownedStreamSource(source, c.capture), nil
 }
-func releaseStreamContinuation(ptr *C.FfiLlmStreamContinuation) {
-	C.nemo_relay_stream_continuation_free(ptr)
+func releaseStreamContinuation(ptr *nativeFfiLlmStreamContinuation) {
+	ffi.StreamContinuationFree(ptr)
 }
 
 func (c *nativeStreamContinuation) close() {
@@ -1468,7 +1349,7 @@ func (c *nativeStreamContinuation) close() {
 	defer c.mu.Unlock()
 	if c.ptr != nil {
 		c.cleanup.Stop()
-		C.nemo_relay_stream_continuation_free(c.ptr)
+		ffi.StreamContinuationFree(c.ptr)
 		c.ptr = nil
 	}
 }
@@ -1487,13 +1368,13 @@ func (s *continuationSource) Close() error {
 }
 
 // relayCallbackString allocates result strings with the native library's allocator.
-func relayCallbackString(value string) *C.char {
-	input := C.CString(value)
-	defer C.free(unsafe.Pointer(input))
-	return C.nemo_relay_string_clone(input)
+func relayCallbackString(value string) *byte {
+	input := nativeCString(value)
+	defer nativeFree(unsafe.Pointer(input))
+	return ffi.StringClone(input)
 }
 
-func codecCallbackString(value json.RawMessage) *C.char {
+func codecCallbackString(value json.RawMessage) *byte {
 	if !json.Valid(value) {
 		setLastErrorMessage("codec callback returned invalid JSON")
 		return nil

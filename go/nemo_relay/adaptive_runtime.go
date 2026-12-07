@@ -3,29 +3,6 @@
 
 package nemo_relay
 
-/*
-#include <stdint.h>
-#include <stdlib.h>
-
-typedef struct FfiAdaptiveRuntime FfiAdaptiveRuntime;
-typedef struct FfiScopeHandle FfiScopeHandle;
-
-extern int32_t nemo_relay_adaptive_validate_config(const char* config_json, char** out_json);
-extern int32_t nemo_relay_adaptive_runtime_create(const char* config_json, FfiAdaptiveRuntime** out);
-extern int32_t nemo_relay_adaptive_runtime_register(FfiAdaptiveRuntime* runtime);
-extern int32_t nemo_relay_adaptive_runtime_deregister(FfiAdaptiveRuntime* runtime);
-extern int32_t nemo_relay_adaptive_runtime_shutdown(FfiAdaptiveRuntime* runtime);
-extern int32_t nemo_relay_adaptive_runtime_wait_for_idle(FfiAdaptiveRuntime* runtime);
-extern int32_t nemo_relay_adaptive_runtime_report_json(FfiAdaptiveRuntime* runtime, char** out_json);
-extern int32_t nemo_relay_adaptive_runtime_bind_scope(FfiAdaptiveRuntime* runtime, const FfiScopeHandle* scope);
-extern int32_t nemo_relay_adaptive_runtime_build_cache_request_facts(FfiAdaptiveRuntime* runtime, const char* options_json, char** out_json);
-extern int32_t nemo_relay_adaptive_build_cache_telemetry_event(const char* options_json, char** out_json);
-extern int32_t nemo_relay_adaptive_set_latency_sensitivity(uint32_t value);
-extern void nemo_relay_adaptive_runtime_free(FfiAdaptiveRuntime* ptr);
-extern void nemo_relay_string_free(char* ptr);
-*/
-import "C"
-
 import (
 	"encoding/json"
 	"errors"
@@ -35,7 +12,7 @@ import (
 
 // AdaptiveRuntime owns adaptive runtime registrations outside the generic plugin system.
 type AdaptiveRuntime struct {
-	ptr *C.FfiAdaptiveRuntime
+	ptr *nativeFfiAdaptiveRuntime
 }
 
 // CacheWriteTokenCounts is prompt-cache write tokens retained for one cache duration.
@@ -116,27 +93,27 @@ type CacheTelemetryEvent struct {
 	Timestamp           string              `json:"timestamp"`
 }
 
-func adaptiveConfigCString(config AdaptiveConfig) (*C.char, error) {
+func adaptiveConfigCString(config AdaptiveConfig) (*byte, error) {
 	payload, err := jsonMarshal(config)
 	if err != nil {
 		return nil, err
 	}
-	return C.CString(string(payload)), nil
+	return nativeCString(string(payload)), nil
 }
 
-func adaptiveOptionsCString(value any) (*C.char, error) {
+func adaptiveOptionsCString(value any) (*byte, error) {
 	payload, err := jsonMarshal(value)
 	if err != nil {
 		return nil, err
 	}
-	return C.CString(string(payload)), nil
+	return nativeCString(string(payload)), nil
 }
 
-func adaptiveJSONString(call func(out **C.char) C.int32_t) (string, error) {
-	var out *C.char
-	err := callStatus(func() C.int32_t { return call(&out) })
-	return checkedJSONString(err, func() string { return C.GoString(out) }, func() {
-		C.nemo_relay_string_free(out)
+func adaptiveJSONString(call func(out **byte) int32) (string, error) {
+	var out *byte
+	err := callStatus(func() int32 { return call(&out) })
+	return checkedJSONString(err, func() string { return nativeGoString(out) }, func() {
+		ffi.StringFree(out)
 	})
 }
 
@@ -146,9 +123,9 @@ func ValidateAdaptiveConfig(config AdaptiveConfig) (ConfigReport, error) {
 	if err != nil {
 		return ConfigReport{}, err
 	}
-	defer C.free(unsafe.Pointer(cConfig))
+	defer nativeFree(unsafe.Pointer(cConfig))
 
-	raw, err := adaptiveJSONString(func(out **C.char) C.int32_t { return C.nemo_relay_adaptive_validate_config(cConfig, out) })
+	raw, err := adaptiveJSONString(func(out **byte) int32 { return ffi.AdaptiveValidateConfig(cConfig, out) })
 	if err != nil {
 		return ConfigReport{}, err
 	}
@@ -165,16 +142,16 @@ func NewAdaptiveRuntime(config AdaptiveConfig) (*AdaptiveRuntime, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer C.free(unsafe.Pointer(cConfig))
+	defer nativeFree(unsafe.Pointer(cConfig))
 
-	var out *C.FfiAdaptiveRuntime
-	if err := callStatus(func() C.int32_t { return C.nemo_relay_adaptive_runtime_create(cConfig, &out) }); err != nil {
+	var out *nativeFfiAdaptiveRuntime
+	if err := callStatus(func() int32 { return ffi.AdaptiveRuntimeCreate(cConfig, &out) }); err != nil {
 		return nil, err
 	}
 	r := &AdaptiveRuntime{ptr: out}
 	runtime.SetFinalizer(r, func(r *AdaptiveRuntime) {
 		if r.ptr != nil {
-			C.nemo_relay_adaptive_runtime_free(r.ptr)
+			ffi.AdaptiveRuntimeFree(r.ptr)
 			r.ptr = nil
 		}
 	})
@@ -187,7 +164,7 @@ func (r *AdaptiveRuntime) Register() error {
 	if r == nil || r.ptr == nil {
 		return errNilAdaptiveRuntime()
 	}
-	return callStatus(func() C.int32_t { return C.nemo_relay_adaptive_runtime_register(r.ptr) })
+	return callStatus(func() int32 { return ffi.AdaptiveRuntimeRegister(r.ptr) })
 }
 
 // Deregister removes all adaptive runtime registrations owned by this runtime.
@@ -196,7 +173,7 @@ func (r *AdaptiveRuntime) Deregister() error {
 	if r == nil || r.ptr == nil {
 		return errNilAdaptiveRuntime()
 	}
-	return callStatus(func() C.int32_t { return C.nemo_relay_adaptive_runtime_deregister(r.ptr) })
+	return callStatus(func() int32 { return ffi.AdaptiveRuntimeDeregister(r.ptr) })
 }
 
 // Shutdown deregisters the adaptive runtime and consumes its Rust runtime state.
@@ -205,8 +182,8 @@ func (r *AdaptiveRuntime) Shutdown() error {
 	if r == nil || r.ptr == nil {
 		return errNilAdaptiveRuntime()
 	}
-	err := callStatus(func() C.int32_t { return C.nemo_relay_adaptive_runtime_shutdown(r.ptr) })
-	C.nemo_relay_adaptive_runtime_free(r.ptr)
+	err := callStatus(func() int32 { return ffi.AdaptiveRuntimeShutdown(r.ptr) })
+	ffi.AdaptiveRuntimeFree(r.ptr)
 	r.ptr = nil
 	runtime.SetFinalizer(r, nil)
 	return err
@@ -218,7 +195,7 @@ func (r *AdaptiveRuntime) WaitForIdle() error {
 	if r == nil || r.ptr == nil {
 		return errNilAdaptiveRuntime()
 	}
-	return callStatus(func() C.int32_t { return C.nemo_relay_adaptive_runtime_wait_for_idle(r.ptr) })
+	return callStatus(func() int32 { return ffi.AdaptiveRuntimeWaitForIdle(r.ptr) })
 }
 
 // Report returns the runtime validation report captured during construction.
@@ -227,7 +204,7 @@ func (r *AdaptiveRuntime) Report() (ConfigReport, error) {
 	if r == nil || r.ptr == nil {
 		return ConfigReport{}, errNilAdaptiveRuntime()
 	}
-	raw, err := adaptiveJSONString(func(out **C.char) C.int32_t { return C.nemo_relay_adaptive_runtime_report_json(r.ptr, out) })
+	raw, err := adaptiveJSONString(func(out **byte) int32 { return ffi.AdaptiveRuntimeReportJson(r.ptr, out) })
 	if err != nil {
 		return ConfigReport{}, err
 	}
@@ -248,10 +225,10 @@ func (r *AdaptiveRuntime) BindScope(scope *ScopeHandle) error {
 	if scope == nil || scope.ptr == nil {
 		return errNilScopeHandle()
 	}
-	return callStatus(func() C.int32_t {
-		return C.nemo_relay_adaptive_runtime_bind_scope(
+	return callStatus(func() int32 {
+		return ffi.AdaptiveRuntimeBindScope(
 			r.ptr,
-			(*C.FfiScopeHandle)(unsafe.Pointer(scope.ptr)),
+			(*nativeFfiScopeHandle)(unsafe.Pointer(scope.ptr)),
 		)
 	})
 }
@@ -266,10 +243,10 @@ func (r *AdaptiveRuntime) BuildCacheRequestFacts(input CacheRequestFactsInput) (
 	if err != nil {
 		return nil, err
 	}
-	defer C.free(unsafe.Pointer(cOptions))
+	defer nativeFree(unsafe.Pointer(cOptions))
 
-	raw, err := adaptiveJSONString(func(out **C.char) C.int32_t {
-		return C.nemo_relay_adaptive_runtime_build_cache_request_facts(r.ptr, cOptions, out)
+	raw, err := adaptiveJSONString(func(out **byte) int32 {
+		return ffi.AdaptiveRuntimeBuildCacheRequestFacts(r.ptr, cOptions, out)
 	})
 	if err != nil {
 		return nil, err
@@ -290,9 +267,9 @@ func BuildCacheTelemetryEvent(input CacheTelemetryEventInput) (*CacheTelemetryEv
 	if err != nil {
 		return nil, err
 	}
-	defer C.free(unsafe.Pointer(cOptions))
+	defer nativeFree(unsafe.Pointer(cOptions))
 
-	raw, err := adaptiveJSONString(func(out **C.char) C.int32_t { return C.nemo_relay_adaptive_build_cache_telemetry_event(cOptions, out) })
+	raw, err := adaptiveJSONString(func(out **byte) int32 { return ffi.AdaptiveBuildCacheTelemetryEvent(cOptions, out) })
 	if err != nil {
 		return nil, err
 	}
@@ -308,7 +285,7 @@ func BuildCacheTelemetryEvent(input CacheTelemetryEventInput) (*CacheTelemetryEv
 
 // SetLatencySensitivity sets manual latency sensitivity on the current scope.
 func SetLatencySensitivity(value uint32) error {
-	return callStatus(func() C.int32_t { return C.nemo_relay_adaptive_set_latency_sensitivity(C.uint32_t(value)) })
+	return callStatus(func() int32 { return ffi.AdaptiveSetLatencySensitivity(uint32(value)) })
 }
 
 func errNilAdaptiveRuntime() error {
